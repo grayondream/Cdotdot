@@ -2002,6 +2002,49 @@ protected:
     }
 };
 
+TEST_F(ParserErrorTest, MemberTemplateIsRejectedExplicitly) {
+    // Member templates are not part of the supported template surface. They
+    // used to fall out of the record parser silently, leaving the class in an
+    // unusable "incomplete type" state. Diagnose at the declaration instead.
+    auto [tu, errors] = parseWithErrors(
+        "struct C { template<typename T> T id(T x) { return x; } int32 x; };");
+    ASSERT_FALSE(errors.empty());
+    bool found = false;
+    for (const auto& err : errors) {
+        if (err.message.find("member templates are not supported") !=
+            std::string::npos) {
+            found = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST_F(ParserErrorTest, UnsupportedOperatorSymbolIsRejectedExplicitly) {
+    // Only the documented operator whitelist is supported. Do not let
+    // `operator=`, `operator,`, `operator->`, or `operator new` fall through
+    // into a bogus operator symbol that later fails in sema/codegen.
+    const std::vector<std::string> sources = {
+        "struct C { int32 x; C& operator=(const C& o) { return *this; } };",
+        "struct C { int32 x; int32 operator,(int32 y) { return x + y; } };",
+        "struct C { int32 x; C* operator->() { return this; } };",
+        "struct C { void* operator new(usize n); };",
+    };
+    for (const auto& source : sources) {
+        auto [tu, errors] = parseWithErrors(source);
+        ASSERT_FALSE(errors.empty()) << source;
+        bool found = false;
+        for (const auto& err : errors) {
+            if (err.message.find("unsupported operator symbol") !=
+                std::string::npos) {
+                found = true;
+                break;
+            }
+        }
+        EXPECT_TRUE(found) << source;
+    }
+}
+
 TEST_F(ParserErrorTest, MissingSemicolonAfterReturnReportsError) {
     auto [tu, errors] = parseWithErrors("int32 f() { return 1 }");
     ASSERT_FALSE(errors.empty());

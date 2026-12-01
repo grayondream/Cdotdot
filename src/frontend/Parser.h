@@ -25,6 +25,7 @@ private:
     void errorUnexpectedEOF(const std::string& expected);
     bool expect(TokenType type, const std::string& msg);
     std::string tokenTypeName(TokenType type) const;
+    std::string operatorSymbolSpelling(const Token& token) const;
     bool eof() const;
 
     std::optional<Token> match(TokenType type);

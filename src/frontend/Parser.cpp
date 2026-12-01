@@ -403,6 +403,16 @@ std::string Parser::tokenTypeName(TokenType type) const {
     }
 }
 
+std::string Parser::operatorSymbolSpelling(const Token& token) const {
+    if (!token.lexeme.empty()) return token.lexeme;
+    std::string spelling = tokenTypeName(token.type);
+    if (spelling.size() >= 2 && spelling.front() == '\'' &&
+        spelling.back() == '\'') {
+        spelling = spelling.substr(1, spelling.size() - 2);
+    }
+    return spelling;
+}
+
 std::optional<Token> Parser::peek() const {
     if (eof()) {
         return {};
@@ -3891,9 +3901,12 @@ std::unique_ptr<DeclAST> Parser::parseDeclarationAsType() {
                 opSym = "()";
                 symbolConsumed = true;
                 break;
-            default:
-                errorUnexpected("expected operator symbol after 'operator'");
+            default: {
+                error("unsupported operator symbol '" +
+                          operatorSymbolSpelling(*opToken) + "'",
+                      *opToken);
                 return nullptr;
+            }
         }
         std::string opName = "operator" + opSym;
         if (!symbolConsumed) advance(); // consume the single-token operator symbol
@@ -5417,6 +5430,19 @@ std::unique_ptr<StructDeclAST> Parser::parseRecordDecl(bool isClass) {
             skipPastSemicolon();
             continue;
         }
+        // Member templates are not part of the supported template surface.
+        // Parse and discard the declaration so the record parser stays in sync
+        // instead of leaving the class half-built/incomplete.
+        if (check(TokenType::TOKEN_TEMPLATE)) {
+            Token tpl = *peek();
+            error("member templates are not supported", tpl);
+            auto ignored = parseTemplateDecl();
+            if (!ignored) {
+                m_typeNamespacePrefix = savedPrefix;
+                return nullptr;
+            }
+            continue;
+        }
         if (isLocalUsingStart()) {
             auto u = parseUsingAliasDecl(/*member=*/true);
             if (!u) continue;
@@ -5699,7 +5725,31 @@ std::unique_ptr<StructDeclAST> Parser::parseRecordDecl(bool isClass) {
                             case TokenType::TOKEN_NOT:         opSym = "!"; break;
                             case TokenType::TOKEN_PLUS_PLUS:   opSym = "++"; break;
                             case TokenType::TOKEN_MINUS_MINUS: opSym = "--"; break;
-                            default: opSym = opToken->lexeme; break;
+                            default:
+                                error("unsupported operator symbol '" +
+                                          operatorSymbolSpelling(*opToken) + "'",
+                                      *opToken);
+                                // Consume the unsupported spelling (e.g. '=',
+                                // ',', '->', 'new') up to the parameter list,
+                                // then parse/discard the declaration so the
+                                // record loop stays in sync and does not emit a
+                                // cascade of bogus member diagnostics.
+                                while (!eof() && !check(TokenType::TOKEN_LPAREN) &&
+                                       !check(TokenType::TOKEN_SEMICOLON) &&
+                                       !check(TokenType::TOKEN_RBRACE)) {
+                                    advance();
+                                }
+                                if (check(TokenType::TOKEN_LPAREN)) {
+                                    auto ignored = parseFunctionDecl(
+                                        declType, "operator$unsupported");
+                                    if (!ignored) {
+                                        m_typeNamespacePrefix = savedPrefix;
+                                        return nullptr;
+                                    }
+                                } else {
+                                    match(TokenType::TOKEN_SEMICOLON);
+                                }
+                                continue;
                         }
                     }
                     std::string opName = "operator" + opSym;
@@ -5709,6 +5759,10 @@ std::unique_ptr<StructDeclAST> Parser::parseRecordDecl(bool isClass) {
                         func->annotations = std::move(memberAnns);
                         methods.push_back(std::move(func));
                     }
+                } else {
+                    errorUnexpected("expected operator symbol after 'operator'");
+                    m_typeNamespacePrefix = savedPrefix;
+                    return nullptr;
                 }
             } else if (isAnonymousAggregate(declType)) {
                 // AGG-03: an anonymous struct/union member promotes its
