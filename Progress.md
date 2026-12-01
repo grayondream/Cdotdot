@@ -2025,3 +2025,20 @@
   - `python3 benchmarks/run.py --quick`：16 个负载全部通过，`checksum_ok` 无失败；临时基线文件已删除。
   - `git diff --check` 无输出。
 - 提交：`5946397`（模块/静态/初始化等主修复）、`d69bb7a`（模板导出实例名与 stdlib 收口）。未 push。
+
+## 2026-12-01 — 成员模板/白名单外运算符改为明确诊断
+
+- 背景：语法审计发现两个“能解析但不可用”的半支持洞：record 内成员模板会静默破坏 class 完整性；白名单外运算符（`operator=`、`operator,`、`operator->`、`operator new` 等）会被误解析成伪符号。
+- 修复：
+  - `Parser::parseRecordDecl`：record 体内遇 `TOKEN_TEMPLATE` 立即报 `member templates are not supported`，随后调用 `parseTemplateDecl()` 解析并丢弃整条成员模板声明，保持成员循环同步，不再留下 incomplete class。
+  - 运算符重载：新增 `operatorSymbolSpelling()`，class 内与自由函数路径对白名单外 token 统一报 `unsupported operator symbol '<spelling>'`。
+  - class 内白名单外运算符在诊断后消费到参数表，并用临时名解析/丢弃整条函数声明，避免 `unknown type` / `expected ';'` 级联；白名单内 `operator[]`、`operator()`、算术/比较/位/逻辑/自增自减运算符行为不变。
+- 测试：
+  - `ParserErrorTest.MemberTemplateIsRejectedExplicitly`：成员模板声明必须给出固定诊断，且后续成员/类体继续解析。
+  - `ParserErrorTest.UnsupportedOperatorSymbolIsRejectedExplicitly`：覆盖 `operator=`、`operator,`、`operator->`、`operator new`，每个都要求 `unsupported operator symbol`，不再进入语义/codegen 的半支持路径。
+- 验证：
+  - 全量 **2183/2183** 通过。
+  - `examples/all_features.cdd` 输出 `ALL FEATURES OK`。
+  - `python3 benchmarks/run.py --quick`：16 个负载全部通过，`checksum_ok` 无失败；临时基线文件已删除。
+  - `git diff --check` 无输出。
+- 提交：`798fa16`。未 push。
