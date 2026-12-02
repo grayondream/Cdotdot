@@ -25,6 +25,14 @@
 
 > 注意：这是**作用域级** defer（类似 Go，但在块退出即触发），不是函数级。该语义必须在 SEM-18 冻结并补测试，示例与边界用例同步写入测试。
 
+## 2.5 `if` 初始化语句与 range-for（SG-21）`[impl]`
+
+- **if-init**：`if (init; condition) then [else ...]`。`init` 可为声明语句或表达式语句；它引入一个独立作用域，覆盖 `condition`、`then` 与 `else`，离开整个 `if` 后失效。`auto` 按普通局部变量规则从初始化器推断。`if (int32 x = f())`（无分号的条件声明）仍不在支持范围。
+- **range-for**：`for (T x : range) body` / `for (T& x : range) body`。当前支持定长数组、`T[]` Slice、`string_view`、`string`；`auto` / `auto&` 由元素类型推断。`range` 表达式只求值一次，循环长度在进入循环时固定。
+- **迭代变量**：按值绑定时每个元素复制到循环变量；`T&` 绑定元素地址，可写穿。迭代变量作用域仅覆盖循环体，离开循环后失效。
+- **控制流**：`break` 退出循环，`continue` 进入下一次迭代；循环体内注册的 `defer`/string 清理按既有作用域规则执行。按值迭代 owning `string`/含 string 聚合时，每轮迭代结束释放该轮副本。
+- **限制**：暂不引入通用 `begin/end` 迭代器协议；`Vec` 等库容器需要先显式转成数组/Slice 视图，或等待后续容器扩展。
+
 ## 3. 重载解析（SEM-16 / FUN-07/13）`[impl → 待规范]`
 
 `OverloadSet::resolve`（`src/ast/Symbol.cpp`）：
@@ -55,7 +63,7 @@
   （不承诺默认参数折叠 / 显式模板实参）。
 - **类内/类外形式**：二元与一元运算符支持自由函数、类内方法（调用点传 `this`）；
   类外定义 `T C::operator+(...)` 也已接入签名绑定。`operator[]` 可声明为 `T&`
-  返回（当前唯一允许的引用位置），因此 `v[i] = x` 可直接写穿；值返回的
+  返回（语言已支持通用 `T&`），因此 `v[i] = x` 可直接写穿；值返回的
   `operator[]` 仍然不是左值，赋值会报 `expression is not assignable`。
 - **`&&` / `||` 重载后不做短路**（两个实参都求值，对齐 C++）；内建 `&&`/`||` 保持短路。
 - 参数类型/返回类型不做额外约束；mangle 使用原始操作数类型（既有约定；隐式转换的调用点
@@ -133,7 +141,7 @@
 - **捕获发现范围**：`[=]`/`[&]` 的隐式捕获扫描覆盖 body 中的语句/声明形式，包括 `switch`（条件、case 标签、case 体）、`defer`、`compile_time.if`、`compile_time.repeat`，以及 `int32 a = x, b = y;` 这类多变量声明中的每个初始化器；嵌套 lambda 的捕获名与初始化器也计入外层发现。显式 init-capture 的 LHS 是新变量，不作为外层引用。
 - **`this` 与隐式成员**：实例方法内裸字段名优先脱糖为 `this->field`（普通方法与 `[this]` lambda 一致；静态方法不注入 `this`，访问控制沿用方法上下文）；
 - **`main` 入口**：顶层 `main` 必须返回整数类型；`void main` 被拒绝。`int main()`（以及项目测试使用的更宽整数 `main`）在函数体自然结束时按返回类型隐式返回 0。`main` 形参只允许无参或 `(int32 argc, char** argv)`。
-- **引用**：`T&` 目前只允许作为成员 `operator[]` 的返回类型（用于写穿）；普通引用变量、形参、字段、别名和非 `operator[]` 返回均报错，避免把引用静默降级成指针。`[=]`/`[&]` 在 body 使用 `this` 或裸字段时自动按值捕获 `this`。`[]` 内不解糖，两种情况诊断不同：写 `this->field` 时报告 `variable 'this' is not captured by lambda`；直接写裸字段名时因未找到该符号报告 E2001 `use of undeclared identifier 'field'`。非方法或静态方法中的 `[this]`、`[&this]`、`[this = expr]` 均诊断。显式捕获名在 lambda body 最外层块被同名声明的局部重定义时报 `redeclaration of lambda capture 'x'`（嵌套块仍可正常遮蔽）。
+- **引用**：`T&` 可用于局部变量、形参、字段、别名、返回类型与 range-for 迭代变量；写穿语义按引用绑定规则处理，不把引用静默降级成值拷贝。`[=]`/`[&]` 在 body 使用 `this` 或裸字段时自动按值捕获 `this`。`[]` 内不解糖，两种情况诊断不同：写 `this->field` 时报告 `variable 'this' is not captured by lambda`；直接写裸字段名时因未找到该符号报告 E2001 `use of undeclared identifier 'field'`。非方法或静态方法中的 `[this]`、`[&this]`、`[this = expr]` 均诊断。显式捕获名在 lambda body 最外层块被同名声明的局部重定义时报 `redeclaration of lambda capture 'x'`（嵌套块仍可正常遮蔽）。
 - **未捕获诊断**：body 引用的外层自动局部必须已被本层 lambda 捕获；嵌套 lambda 还须被每个中间 lambda 捕获。违反时报 `variable 'x' is not captured by lambda`（跨越中间 lambda 时为 `... not captured by an enclosing lambda`），绝不进入 codegen。body 内块级局部遮蔽捕获名时，该局部按普通词法作用域解析，不读写闭包字段。
 - **全局/静态存储不捕获**：全局/模块作用域变量、函数、枚举，以及函数内 `static`/`thread_local`/块级 `extern` 直接访问，不进入闭包字段；`[=]` 不会为它们生成副本（有意修正旧行为）。名字优先级：块级 `static`/`thread_local`/`extern` 局部与普通局部一样优先于同名字段；在捕获 `this` 的 lambda 中，裸名命中当前类字段且没有局部符号时，字段优先于命名空间作用域枚举（`enum { Red }; ... return Red;` 取字段）。块级 `static` 数组的存储类仍沿用既有存储类缺口（本轮未扩展 `ArrayDeclAST`）。
 - **返回类型推断**：显式 `-> Ret` 权威；省略时在 body 分析中惰性推断——首个带值 `return` 决定类型（`if`/`switch`/循环内均覆盖），可引用 body 内先声明的局部或 `auto` 闭包；无带值 `return` 为 `void`。推断到的数组返回类型按普通数组返回规则 decay 为指向首元素的指针。若后续带值 `return` 使 lambda 非 `void`，此前所有无值 `return` 逐个诊断。嵌套 lambda 独立推断。

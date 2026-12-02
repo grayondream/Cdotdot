@@ -302,10 +302,17 @@ declaration-statement = declaration | type-alias ;
 expression-statement  = expr , ';' ;
 null-statement        = ';' ;                                    (* [impl] 2026-10-26 *)
 
-if-statement        = 'if' , '(' , expr , ')' , statement , [ 'else' , statement ] ;
+if-statement        = 'if' , '(' , [ if-init ] , expr , ')' , statement , [ 'else' , statement ] ;
+(* [impl] 2026-12-02 SG-21: C++ 风格 if-init。初始化语句引入的作用域覆盖
+   condition、then 与 else，离开 if 后失效；支持声明语句与表达式语句。 *)
+if-init             = declaration-statement | expression-statement ;
 while-statement     = 'while' , '(' , expr , ')' , statement ;
 do-while-statement  = 'do' , statement , 'while' , '(' , expr , ')' , ';' ;
-for-statement       = 'for' , '(' , [ for-init ] , ';' , [ expr ] , ';' , [ expr ] , ')' , statement ;
+for-statement       = range-for-statement | classic-for-statement ;
+range-for-statement = 'for' , '(' , type , [ reference-suffix ] , identifier , ':' , expr , ')' , statement ;
+(* [impl] 2026-12-02 SG-21: range-for 支持定长数组、T[] Slice、string_view、
+   string；迭代变量可按值或 T& 绑定，range 表达式只求值一次。 *)
+classic-for-statement = 'for' , '(' , [ for-init ] , ';' , [ expr ] , ';' , [ expr ] , ')' , statement ;
 for-init            = declaration-statement | expression-statement ;
 
 switch-statement    = 'switch' , '(' , expr , ')' , '{' , { switch-item } , '}' ;

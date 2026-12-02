@@ -1,5 +1,7 @@
 # CDD 1.0 详细待办（工程 backlog）
 
+> **进度快照（2026-12-02，if-init + range-for）**：① `if (init; cond)` 支持声明语句与表达式语句；init 引入的作用域覆盖 condition/then/else，离开 if 后失效，`auto` 按普通局部变量推断。② `for (T x : range)` / `for (T& x : range)` 支持定长数组、`T[]` Slice、`string_view`、`string`；`auto`/`auto&` 从元素类型推断；range 表达式只求值一次；`break`/`continue`、按引用写穿、按值迭代 owning string 的逐轮清理均已覆盖。③ 新增 AST `IfStmtAST::init`、`RangeForStmtAST`；parser/sema/codegen/模板实例化/lambda 捕获扫描全链路接入；`case 1 ... 3` 与 `defer {}` 仍挂账。全量 **2202/2202** 通过，`examples/all_features.cdd` 新增 if-init/range-for 检查。语法与语义规范已同步。
+
 > **进度快照（2026-12-01，成员模板/运算符白名单明确诊断）**：① record 体内的 `template<...>` 成员现在在声明处报 `member templates are not supported`，随后解析并丢弃整条声明以保持 record parser 同步；不再出现“声明能过、按值使用 class 报 incomplete type”的半支持状态。② 运算符重载只接受文法白名单（`+ - * / % == != < > <= >= && || & | ^ << >> ~ ! ++ -- [] ()`）；`operator=`、`operator,`、`operator->`、`operator new` 等现在报 `unsupported operator symbol '<spelling>'`。class 内路径会消费到参数表并解析/丢弃整条成员声明，避免后续 unknown type/expected ';' 级联；自由函数路径也统一为同一诊断。新增 `ParserErrorTest.MemberTemplateIsRejectedExplicitly`、`ParserErrorTest.UnsupportedOperatorSymbolIsRejectedExplicitly`。全量 **2183/2183** 通过，`examples/all_features.cdd` 输出 `ALL FEATURES OK`，16 个 quick benchmark 校验和一致。提交：`798fa16`。
 
 > **进度快照（2026-11-28，剩余 P0 收口）**：① 函数符号改由 sema 选定并存入 `FunctionDeclAST::symbolName`，`mangleCddFunction` 绕过进程级 C 签名集合；两个模块的私有 `abs`/普通函数不再被 prelude `extern` 捕获。② `compile_time` 值按符号的模块限定 mangled name 存取，lookup 优先当前作用域实际可见的符号；global initializer 的 compile_time 函数调用也优先 sema 选中的 callee，私有同名声明的值/函数不再互相覆盖。③ TemplateRegistry 模板定义、实例缓存/实例名按模块隔离；导出模板保持历史 `std.Vec$int32` 实例名以兼容 constexpr 容器识别，私有模板使用模块前缀；类/函数模板跨模块测试通过。④ 文件作用域 `static` 变量/数组/函数生成 internal linkage（不再只是被丢弃的存储类）。⑤ 花括号初始化逐个元素检查隐式转换（数组/struct/嵌套；引用成员仍走绑定规则），不再把 `string_view` 塞进 `int32` 后 SIGSEGV。⑥ 按值字段要求完整 record；前向/互递归（含 `struct B; struct A {B b;};`）给诊断而非编译器崩溃，同时放行匿名嵌套 record/closure 与已解析嵌套类型。⑦ `auto x = arr` 按语言数组 decay 规则推导为元素指针，修复错误读取。⑧ stdlib：HashMap tombstone 先继续探测已有 key 再落 tombstone；`parse_i32/i64/u64` 溢出拒绝；`parse_float64` 拒绝尾随垃圾/超大指数；`to_string_u64` 不再经有符号转换；FNV-1a offset 修正且 string/bytes 使用无符号字节；Pool 对小块/低对齐保证指针大小与对齐。全量 **2181/2181** 通过，`examples/all_features.cdd` 输出 `ALL FEATURES OK`，16 个 quick benchmark 校验和一致。提交：`5946397`、`d69bb7a`。
@@ -1050,8 +1052,9 @@ switch (x) { case 1 ... 3: break; }     // case range
 defer { f(); }                          // defer 块
 ```
 
-- 当前均解析失败；`defer expr;` 已实现，`if`/`for`/`switch` 的现有文法是 C 经典形式。
-- 目标：逐项裁决。`defer` 块尤其要定义作用域与注册顺序；range-for 需要迭代协议，不能只补语法。
+- **2026-12-02 部分完成**：`if-init`（声明/表达式初始化，作用域覆盖 condition/then/else）与 `range-for`（定长数组、`T[]` Slice、`string_view`、`string`；按值/`T&`/`auto`，range 表达式只求值一次）已实现，新增 `SyntaxGapsE2E` 与 parser 回归。
+- 仍未实现：`case 1 ... 3`、`defer { ... }` 块形式。通用 `begin/end` 迭代器协议仍未引入；`Vec` 等容器需先转数组/Slice 视图。
+- 目标：`case range` 与 `defer` 块仍待裁决；range-for 后续若要覆盖库容器，应单独定义协议。
 - 关联：BASE-04、FUN-10、SEM-18。
 
 #### SG-22 struct/class 成员扩展 `[ext][P2]`

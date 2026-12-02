@@ -2042,3 +2042,24 @@
   - `python3 benchmarks/run.py --quick`：16 个负载全部通过，`checksum_ok` 无失败；临时基线文件已删除。
   - `git diff --check` 无输出。
 - 提交：`798fa16`。未 push。
+
+## 2026-12-02 — C++ if-init 与 range-for
+
+- 背景：SG-21 控制流扩展中，`if (init; cond)` 与 `for (T x : range)` 仍解析失败；本轮先落地这两项，`case range` 与 `defer {}` 继续挂账。
+- 实现：
+  - AST：`IfStmtAST` 新增可选 `init` 语句；新增 `RangeForStmtAST`（迭代变量类型/名字、range 表达式、body、sema 解析出的元素类型）。
+  - Parser：`if` 头部识别声明/表达式初始化；`for` 头部用 `isRangeForHeader()` 区分经典 for 与 range-for，支持 `T x`、`T& x`、`auto x`、`auto& x`。
+  - Sema：if-init 进入独立作用域，覆盖 condition/then/else，离开后失效；range-for 接受定长数组、`T[]` Slice、`string_view`、`string`，校验引用绑定与按值类型兼容，`auto` 从元素类型推断。
+  - Codegen：if-init 在条件前执行并在 merge 后退出变量作用域；range-for 只求值 range 一次，缓存长度/基址，按值复制或按引用写穿；按值遍历 owning string/含 string 聚合时每轮通过 defer scope 释放副本，`break`/`continue`/`return` 走同一清理路径。
+  - 模板实例化、lambda 捕获扫描、初始化状态分析、constexpr 语句分派均已接入新节点；constexpr range-for 明确报未支持，避免静默跳过。
+- 测试：
+  - Parser：`IfInitStatement`、`IfInitExpressionStatement`、`RangeForStatement`、`RangeForReferenceAndAuto`。
+  - E2E：if-init 声明/表达式/auto/作用域泄漏；range-for 数组按值/按引用/`auto&`/Slice/string_view/owning string/lambda 捕获；range 只求值一次；经典 for 三元不被误判；非 range 类型拒绝。
+  - `examples/all_features.cdd` 控制流节新增 if-init、range-for 数组与引用写穿检查。
+- 验证：
+  - 全量 **2202/2202** 通过。
+  - `examples/all_features.cdd` 输出 `ALL FEATURES OK`。
+  - `python3 benchmarks/run.py --quick`：16 个负载全部通过，`checksum_ok` 无失败；临时基线文件已删除。
+  - `git diff --check` 无输出。
+- 文档：`docs/spec/grammar.ebnf` 更新 if-statement/range-for 产生式；`docs/spec/semantics.md` 增加 if-init/range-for 语义，并同步通用 `T&` 的现状。
+- 提交：`4aee135`。未 push。
