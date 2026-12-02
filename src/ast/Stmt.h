@@ -40,6 +40,9 @@ public:
 
 class IfStmtAST : public StmtAST {
 public:
+    // C++-style if-init: `if (init; condition) ...`. The init statement is in
+    // scope for the condition and both branches, and expires after the if.
+    std::unique_ptr<StmtAST> init;
     std::unique_ptr<ExprAST> cond;
     std::unique_ptr<StmtAST> thenStmt;
     std::unique_ptr<StmtAST> elseStmt;
@@ -48,6 +51,13 @@ public:
               std::unique_ptr<StmtAST> then,
               std::unique_ptr<StmtAST> elseStmt = nullptr)
         : cond(std::move(condition)), thenStmt(std::move(then)), elseStmt(std::move(elseStmt)) {}
+
+    IfStmtAST(std::unique_ptr<StmtAST> initStmt,
+              std::unique_ptr<ExprAST> condition,
+              std::unique_ptr<StmtAST> then,
+              std::unique_ptr<StmtAST> elseStmt = nullptr)
+        : init(std::move(initStmt)), cond(std::move(condition)),
+          thenStmt(std::move(then)), elseStmt(std::move(elseStmt)) {}
     llvm::Value* codegen(CodegenContext& ctx) override;
 };
 
@@ -83,6 +93,25 @@ public:
                std::unique_ptr<ExprAST> increment,
                std::unique_ptr<StmtAST> bodyStmt)
         : init(std::move(initStmt)), cond(std::move(condition)), inc(std::move(increment)), body(std::move(bodyStmt)) {}
+    llvm::Value* codegen(CodegenContext& ctx) override;
+};
+
+// C++-style range-for: `for (T x : range) body`. Sema resolves the iteration
+// element type from the range (array/slice/string) and validates the
+// declared variable; codegen evaluates the range once and walks its elements.
+class RangeForStmtAST : public StmtAST {
+public:
+    Type* varType;
+    std::string varName;
+    std::unique_ptr<ExprAST> range;
+    std::unique_ptr<StmtAST> body;
+    Type* elementType = nullptr;
+
+    RangeForStmtAST(Type* type, std::string name,
+                    std::unique_ptr<ExprAST> rangeExpr,
+                    std::unique_ptr<StmtAST> bodyStmt)
+        : varType(type), varName(std::move(name)), range(std::move(rangeExpr)),
+          body(std::move(bodyStmt)) {}
     llvm::Value* codegen(CodegenContext& ctx) override;
 };
 

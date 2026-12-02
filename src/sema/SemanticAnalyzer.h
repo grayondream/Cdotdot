@@ -306,6 +306,7 @@ private:
     void visit(WhileStmtAST& node);
     void visit(DoWhileStmtAST& node);
     void visit(ForStmtAST& node);
+    void visit(RangeForStmtAST& node);
     void visit(SwitchStmtAST& node);
     void visit(BreakStmtAST& node);
     void visit(ContinueStmtAST& node);

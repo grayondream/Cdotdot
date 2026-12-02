@@ -2717,6 +2717,15 @@ SemanticAnalyzer::evalConstexprStmt(StmtAST* stmt, ConstEnv& env, int depth,
     }
 
     if (auto* ifs = dynamic_cast<IfStmtAST*>(stmt)) {
+        if (ifs->init) {
+            CtFlow initFlow = CtFlow::Normal;
+            evalConstexprStmt(ifs->init.get(), env, depth + 1, initFlow);
+            if (m_ctFailed) return std::nullopt;
+            if (initFlow == CtFlow::Return) {
+                flow = CtFlow::Return;
+                return std::nullopt;
+            }
+        }
         auto cond = evaluateConstexpr(ifs->cond.get());
         if (!cond) {
             m_ctFailed = true;
@@ -2796,6 +2805,13 @@ SemanticAnalyzer::evalConstexprStmt(StmtAST* stmt, ConstEnv& env, int depth,
                 }
             }
         }
+        return std::nullopt;
+    }
+
+    if (dynamic_cast<RangeForStmtAST*>(stmt)) {
+        // Compile-time range-for is not implemented yet; never silently skip
+        // its body during constexpr evaluation.
+        m_ctFailed = true;
         return std::nullopt;
     }
 
@@ -7349,6 +7365,7 @@ void SemanticAnalyzer::collectUsedNamesStmt(StmtAST* stmt, std::unordered_set<st
         return;
     }
     if (auto* is = dynamic_cast<IfStmtAST*>(stmt)) {
+        collectUsedNamesStmt(is->init.get(), out);
         collectUsedNames(is->cond.get(), out);
         collectUsedNamesStmt(is->thenStmt.get(), out);
         collectUsedNamesStmt(is->elseStmt.get(), out);
@@ -7369,6 +7386,11 @@ void SemanticAnalyzer::collectUsedNamesStmt(StmtAST* stmt, std::unordered_set<st
         collectUsedNames(fs->cond.get(), out);
         collectUsedNames(fs->inc.get(), out);
         collectUsedNamesStmt(fs->body.get(), out);
+        return;
+    }
+    if (auto* rf = dynamic_cast<RangeForStmtAST*>(stmt)) {
+        collectUsedNames(rf->range.get(), out);
+        collectUsedNamesStmt(rf->body.get(), out);
         return;
     }
     if (auto* ds = dynamic_cast<DeclStmtAST*>(stmt)) {
@@ -8524,6 +8546,11 @@ void SemanticAnalyzer::visit(ReturnStmtAST& node) {
 }
 
 void SemanticAnalyzer::visit(IfStmtAST& node) {
+    // C++ if-init introduces a scope that covers the condition and both
+    // branches; the name is not visible after the if statement.
+    const bool hasInit = node.init != nullptr;
+    if (hasInit) enterScope();
+    if (node.init) visit(*node.init);
     Type* condType = getExprType(*node.cond);
     if (condType && !isConditionType(condType) &&
         !coerceUserCondition(node.cond, condType)) {
@@ -8531,6 +8558,7 @@ void SemanticAnalyzer::visit(IfStmtAST& node) {
     }
     if (node.thenStmt) visit(*node.thenStmt);
     if (node.elseStmt) visit(*node.elseStmt);
+    if (hasInit) exitScope();
 }
 
 void SemanticAnalyzer::visit(WhileStmtAST& node) {
@@ -8562,6 +8590,78 @@ void SemanticAnalyzer::visit(ForStmtAST& node) {
         }
     }
     if (node.inc) getExprType(*node.inc);
+    if (node.body) visit(*node.body);
+    exitScope();
+}
+
+void SemanticAnalyzer::visit(RangeForStmtAST& node) {
+    enterScope();
+    Type* rangeType = getExprType(*node.range);
+    Type* st = stripTypedef(rangeType);
+    Type* elem = nullptr;
+    if (!st) {
+        node.varType = nullptr;
+        exitScope();
+        return;
+    }
+    switch (st->kind) {
+        case TypeKind::Array:
+            elem = static_cast<ArrayType*>(st)->elementType;
+            break;
+        case TypeKind::Slice:
+            elem = static_cast<SliceType*>(st)->elementType;
+            break;
+        case TypeKind::Str:
+        case TypeKind::String:
+            elem = typeCtx->getChar();
+            break;
+        default:
+            emitError("range-for requires an array, slice, string_view, or string, but got '" +
+                          typeToString(rangeType) + "'", node);
+            node.varType = nullptr;
+            exitScope();
+            return;
+    }
+    node.elementType = elem;
+
+    if (isReferenceType(node.varType)) {
+        Type* referent = referenceReferent(node.varType);
+        if (referent && stripTypedef(referent)->kind == TypeKind::Auto) {
+            auto* ref = new Type(TypeKind::Pointer, elem);
+            ref->isReference = true;
+            node.varType = ref;
+        } else {
+            bool needsTemporary = false;
+            std::string reason;
+            if (!referenceBindingAllowed(node.varType, elem, /*sourceIsLValue=*/true,
+                                         /*sourceIsBitField=*/false,
+                                         needsTemporary, &reason)) {
+                emitError(DiagnosticCode::SemInvalidReferenceBinding,
+                          "cannot bind range-for reference variable '" + node.varName +
+                              "': " + reason,
+                          node);
+            }
+        }
+    } else if (stripTypedef(node.varType)->kind == TypeKind::Auto) {
+        node.varType = elem;
+    } else if (!typesCompatible(node.varType, elem)) {
+        emitError("cannot initialize range-for variable '" + node.varName +
+                      "' of type '" + typeToString(node.varType) +
+                      "' from element type '" + typeToString(elem) + "'",
+                  node);
+    }
+
+    Symbol* sym = declareSymbol(node.varName, node.varType);
+    if (!sym) {
+        emitError(DiagnosticCode::SemRedefinition,
+                  "redeclaration of variable '" + node.varName + "' in the same scope",
+                  node);
+    } else {
+        sym->checkUnused = true;
+        sym->declFile = node.sourceFile;
+        sym->declLine = node.sourceLine;
+        sym->declColumn = node.sourceColumn;
+    }
     if (node.body) visit(*node.body);
     exitScope();
 }
@@ -11609,6 +11709,7 @@ void SemanticAnalyzer::visit(StmtAST& stmt) {
     if (auto* s = dynamic_cast<WhileStmtAST*>(&stmt)) { visit(*s); return; }
     if (auto* s = dynamic_cast<DoWhileStmtAST*>(&stmt)) { visit(*s); return; }
     if (auto* s = dynamic_cast<ForStmtAST*>(&stmt)) { visit(*s); return; }
+    if (auto* s = dynamic_cast<RangeForStmtAST*>(&stmt)) { visit(*s); return; }
     if (auto* s = dynamic_cast<SwitchStmtAST*>(&stmt)) { visit(*s); return; }
     if (auto* s = dynamic_cast<BreakStmtAST*>(&stmt)) { visit(*s); return; }
     if (auto* s = dynamic_cast<ContinueStmtAST*>(&stmt)) { visit(*s); return; }
@@ -11890,6 +11991,7 @@ void SemanticAnalyzer::collectLocalNames(StmtAST* stmt, std::unordered_set<std::
         return;
     }
     if (auto* ifs = dynamic_cast<IfStmtAST*>(stmt)) {
+        collectLocalNames(ifs->init.get(), out);
         collectLocalNames(ifs->thenStmt.get(), out);
         collectLocalNames(ifs->elseStmt.get(), out);
         return;
@@ -11899,6 +12001,11 @@ void SemanticAnalyzer::collectLocalNames(StmtAST* stmt, std::unordered_set<std::
     if (auto* f = dynamic_cast<ForStmtAST*>(stmt)) {
         collectLocalNames(f->init.get(), out);
         collectLocalNames(f->body.get(), out);
+        return;
+    }
+    if (auto* rf = dynamic_cast<RangeForStmtAST*>(stmt)) {
+        out.insert(rf->varName);
+        collectLocalNames(rf->body.get(), out);
         return;
     }
     if (auto* sw = dynamic_cast<SwitchStmtAST*>(stmt)) {
@@ -12062,6 +12169,7 @@ void SemanticAnalyzer::initWalkStmt(StmtAST* stmt, std::unordered_set<std::strin
         return;
     }
     if (auto* ifs = dynamic_cast<IfStmtAST*>(stmt)) {
+        if (ifs->init) initWalkStmt(ifs->init.get(), state);
         initWalkExpr(ifs->cond.get(), state);
         auto thenState = state;
         auto elseState = state;
@@ -12096,6 +12204,13 @@ void SemanticAnalyzer::initWalkStmt(StmtAST* stmt, std::unordered_set<std::strin
         initWalkStmt(f->body.get(), loopState);
         if (f->inc) initWalkExpr(f->inc.get(), loopState);
         return;                                 // exiting the loop is possible with 0 iterations
+    }
+    if (auto* rf = dynamic_cast<RangeForStmtAST*>(stmt)) {
+        initWalkExpr(rf->range.get(), state);
+        auto loopState = state;
+        loopState.insert(rf->varName);
+        initWalkStmt(rf->body.get(), loopState);
+        return;                                 // zero iterations possible
     }
     if (auto* sw = dynamic_cast<SwitchStmtAST*>(stmt)) {
         initWalkExpr(sw->cond.get(), state);

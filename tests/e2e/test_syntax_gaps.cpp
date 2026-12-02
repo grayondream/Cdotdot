@@ -31,6 +31,18 @@ protected:
     }
 };
 
+static bool acceptsSyntaxSource(const std::string& source,
+                                const std::string& filename) {
+    Lexer lexer(filename, source);
+    auto tokens = lexer.tokenize();
+    Parser parser(tokens);
+    auto ast = parser.parse();
+    if (!ast || !parser.getErrors().empty()) return false;
+    SemanticAnalyzer analyzer;
+    analyzer.analyze(*ast);
+    return analyzer.getErrors().empty();
+}
+
 static int runSyntaxSource(const std::string& source, const std::string& filename) {
     Lexer lexer(filename, source);
     auto tokens = lexer.tokenize();
@@ -524,4 +536,200 @@ TEST_F(SyntaxGapsE2E, AdjacentStringLiteralConcatenation) {
             return 0;
         }
     )", "sg07_adjacent_strings.cdd"), 0);
+}
+
+TEST_F(SyntaxGapsE2E, IfInitDeclarationVisibleInBothBranches) {
+    EXPECT_EQ(runSyntaxSource(R"(
+        int32 f() { return 2; }
+        int32 main() {
+            int32 out = 0;
+            if (int32 x = f(); x > 1) {
+                out = x;
+            } else {
+                out = 9;
+            }
+            return out - 2;
+        }
+    )", "sg21_if_init_decl.cdd"), 0);
+}
+
+TEST_F(SyntaxGapsE2E, IfInitExpressionForm) {
+    EXPECT_EQ(runSyntaxSource(R"(
+        int32 main() {
+            int32 x = 0;
+            if (x = 3; x == 3) return 0;
+            return 1;
+        }
+    )", "sg21_if_init_expr.cdd"), 0);
+}
+
+TEST_F(SyntaxGapsE2E, IfInitVariableDoesNotEscape) {
+    EXPECT_FALSE(acceptsSyntaxSource(R"(
+        int32 main() {
+            if (int32 x = 1; x) { }
+            return x;
+        }
+    )", "sg21_if_init_scope.cdd"));
+}
+
+TEST_F(SyntaxGapsE2E, RangeForArrayByValue) {
+    EXPECT_EQ(runSyntaxSource(R"(
+        int32 main() {
+            int32 a[4] = {1, 2, 3, 4};
+            int32 sum = 0;
+            for (int32 x : a) {
+                sum = sum + x;
+            }
+            return sum - 10;
+        }
+    )", "sg21_range_for_array.cdd"), 0);
+}
+
+TEST_F(SyntaxGapsE2E, RangeForArrayByReference) {
+    EXPECT_EQ(runSyntaxSource(R"(
+        int32 main() {
+            int32 a[3] = {1, 2, 3};
+            for (int32& x : a) {
+                x = x + 1;
+            }
+            return a[0] + a[1] + a[2] - 9;
+        }
+    )", "sg21_range_for_ref.cdd"), 0);
+}
+
+TEST_F(SyntaxGapsE2E, RangeForSliceAndStringView) {
+    EXPECT_EQ(runSyntaxSource(R"(
+        int32 main() {
+            int32 a[4] = {1, 2, 3, 4};
+            int32[] s = a[1:3];
+            int32 sum = 0;
+            for (int32 x : s) {
+                sum = sum + x;
+            }
+            string_view v = "abc";
+            int32 chars = 0;
+            for (char c : v) {
+                chars = chars + c;
+            }
+            return sum + chars - (5 + 97 + 98 + 99);
+        }
+    )", "sg21_range_for_slice_str.cdd"), 0);
+}
+
+TEST_F(SyntaxGapsE2E, RangeForAutoAndControlFlow) {
+    EXPECT_EQ(runSyntaxSource(R"(
+        int32 main() {
+            int32 a[5] = {1, 2, 3, 4, 5};
+            int32 sum = 0;
+            for (auto x : a) {
+                if (x == 2) continue;
+                if (x == 5) break;
+                sum = sum + x;
+            }
+            return sum - 8;
+        }
+    )", "sg21_range_for_auto.cdd"), 0);
+}
+
+TEST_F(SyntaxGapsE2E, RangeForVariableDoesNotEscape) {
+    EXPECT_FALSE(acceptsSyntaxSource(R"(
+        int32 main() {
+            int32 a[2] = {1, 2};
+            for (int32 x : a) { }
+            return x;
+        }
+    )", "sg21_range_for_scope.cdd"));
+}
+
+TEST_F(SyntaxGapsE2E, RangeForRejectsNonRangeExpression) {
+    EXPECT_FALSE(acceptsSyntaxSource(R"(
+        int32 main() {
+            for (int32 x : 42) { }
+            return 0;
+        }
+    )", "sg21_range_for_bad_range.cdd"));
+}
+
+TEST_F(SyntaxGapsE2E, RangeForAutoReference) {
+    EXPECT_EQ(runSyntaxSource(R"(
+        int32 main() {
+            int32 a[3] = {1, 2, 3};
+            for (auto& x : a) {
+                x = x * 2;
+            }
+            return a[0] + a[1] + a[2] - 12;
+        }
+    )", "sg21_range_for_auto_ref.cdd"), 0);
+}
+
+TEST_F(SyntaxGapsE2E, RangeForEvaluatesRangeOnce) {
+    EXPECT_EQ(runSyntaxSource(R"(
+        int32 calls = 0;
+        int32[] view(int32[] a) {
+            calls = calls + 1;
+            return a;
+        }
+        int32 main() {
+            int32 a[3] = {1, 2, 3};
+            int32 sum = 0;
+            for (int32 x : view(a)) {
+                sum = sum + x;
+            }
+            return (sum == 6 && calls == 1) ? 0 : 1;
+        }
+    )", "sg21_range_for_once.cdd"), 0);
+}
+
+TEST_F(SyntaxGapsE2E, IfInitAuto) {
+    EXPECT_EQ(runSyntaxSource(R"(
+        int32 f() { return 2; }
+        int32 main() {
+            if (auto x = f(); x == 2) return 0;
+            return 1;
+        }
+    )", "sg21_if_init_auto.cdd"), 0);
+}
+
+TEST_F(SyntaxGapsE2E, ClassicForWithTernaryIsNotRangeFor) {
+    EXPECT_EQ(runSyntaxSource(R"(
+        int32 main() {
+            int32 c = 0;
+            int32 n = 0;
+            for (int32 i = (c ? 1 : 0); i < 1; ++i) {
+                n = n + 1;
+            }
+            return n - 1;
+        }
+    )", "sg21_classic_for_ternary.cdd"), 0);
+}
+
+TEST_F(SyntaxGapsE2E, RangeForOwningStringByValueCopiesAndCleans) {
+    EXPECT_EQ(runSyntaxSource(R"(
+        int32 main() {
+            string a[2] = { string.new("a"), string.new("b") };
+            int32 sum = 0;
+            for (string s : a) {
+                sum = sum + s.len;
+            }
+            return sum - 2;
+        }
+    )", "sg21_range_for_owning_string.cdd"), 0);
+}
+
+TEST_F(SyntaxGapsE2E, RangeForInsideCapturingLambda) {
+    EXPECT_EQ(runSyntaxSource(R"(
+        int32 main() {
+            int32 a[3] = {1, 2, 3};
+            int32[] s = a;
+            int32 base = 10;
+            auto total = [=]() {
+                int32 sum = 0;
+                for (int32 x : s) {
+                    sum = sum + x + base;
+                }
+                return sum;
+            };
+            return total() - 36;
+        }
+    )", "sg21_range_for_lambda.cdd"), 0);
 }

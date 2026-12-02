@@ -1980,7 +1980,30 @@ std::unique_ptr<StmtAST> Parser::parseIfStmt() {
     }
 
     expect(TokenType::TOKEN_LPAREN, "expected '(' after 'if'");
-    auto cond = parseExpr();
+
+    // C++ if-init: `if (init; cond) ...`. The init part may be a declaration
+    // (`int32 x = f();`) or an expression statement (`x = f();`).
+    std::unique_ptr<StmtAST> init;
+    std::unique_ptr<ExprAST> cond;
+    if (isDeclarationStart()) {
+        init = parseStmt();
+        if (!init) {
+            errorUnexpected("expected declaration in if-init");
+        }
+        cond = parseExpr();
+    } else {
+        auto first = parseExpr();
+        if (!first) {
+            errorUnexpected("expected condition expression");
+        } else if (match(TokenType::TOKEN_SEMICOLON)) {
+            auto initStmt = std::make_unique<ExprStmtAST>(std::move(first));
+            initStmt->setLocation(ifToken->filename, ifToken->line, ifToken->column);
+            init = std::move(initStmt);
+            cond = parseExpr();
+        } else {
+            cond = std::move(first);
+        }
+    }
     if (!cond) {
         errorUnexpected("expected condition expression");
     }
@@ -1999,7 +2022,14 @@ std::unique_ptr<StmtAST> Parser::parseIfStmt() {
         }
     }
 
-    auto stmt = std::make_unique<IfStmtAST>(std::move(cond), std::move(thenStmt), std::move(elseStmt));
+    std::unique_ptr<IfStmtAST> stmt;
+    if (init) {
+        stmt = std::make_unique<IfStmtAST>(std::move(init), std::move(cond),
+                                           std::move(thenStmt), std::move(elseStmt));
+    } else {
+        stmt = std::make_unique<IfStmtAST>(std::move(cond), std::move(thenStmt),
+                                           std::move(elseStmt));
+    }
     stmt->setLocation(ifToken->filename, ifToken->line, ifToken->column);
     return stmt;
 }
@@ -2059,6 +2089,35 @@ std::unique_ptr<StmtAST> Parser::parseForStmt() {
     }
 
     expect(TokenType::TOKEN_LPAREN, "expected '(' after 'for'");
+
+    // C++ range-for: `for (T x : range) body`.
+    if (isRangeForHeader()) {
+        Type* varType = parseType();
+        if (!varType) {
+            errorUnexpected("expected type in range-for declaration");
+            return nullptr;
+        }
+        if (!check(TokenType::TOKEN_IDENTIFIER)) {
+            errorUnexpected("expected variable name in range-for declaration");
+            return nullptr;
+        }
+        auto nameTok = advance();
+        expect(TokenType::TOKEN_COLON, "expected ':' after range-for variable");
+        auto range = parseExpr();
+        if (!range) {
+            errorUnexpected("expected range expression after ':'");
+        }
+        expect(TokenType::TOKEN_RPAREN, "expected ')' after range-for expression");
+
+        auto body = parseStmt();
+        if (!body) {
+            errorUnexpected("expected statement after range-for header");
+        }
+        auto stmt = std::make_unique<RangeForStmtAST>(
+            varType, nameTok->lexeme, std::move(range), std::move(body));
+        stmt->setLocation(forToken->filename, forToken->line, forToken->column);
+        return stmt;
+    }
 
     // init
     std::unique_ptr<StmtAST> init;
@@ -2451,6 +2510,50 @@ bool Parser::isTypeStart() const {
         default:
             return false;
     }
+}
+
+bool Parser::isDeclarationStart() const {
+    return isTypeStart() || check(TokenType::TOKEN_CONST) ||
+           check(TokenType::TOKEN_VOLATILE) ||
+           check(TokenType::TOKEN_ATOMIC) ||
+           check(TokenType::TOKEN_STATIC) ||
+           check(TokenType::TOKEN_THREAD_LOCAL) ||
+           check(TokenType::TOKEN_EXTERN) ||
+           check(TokenType::TOKEN_CONSTEXPR) ||
+           check(TokenType::TOKEN_CLASS) ||
+           isCompileTimeModifierStart() || isLocalUsingStart();
+}
+
+bool Parser::isRangeForHeader() const {
+    size_t i = m_currentTokenPos;
+    int paren = 0;
+    int bracket = 0;
+    int brace = 0;
+    bool sawTernary = false;
+    for (; i < m_tokens.size(); ++i) {
+        const TokenType t = m_tokens[i].type;
+        if (t == TokenType::TOKEN_LPAREN) {
+            ++paren;
+        } else if (t == TokenType::TOKEN_RPAREN) {
+            if (paren == 0) break;
+            --paren;
+        } else if (t == TokenType::TOKEN_LBRACKET) {
+            ++bracket;
+        } else if (t == TokenType::TOKEN_RBRACKET) {
+            if (bracket > 0) --bracket;
+        } else if (t == TokenType::TOKEN_LBRACE) {
+            ++brace;
+        } else if (t == TokenType::TOKEN_RBRACE) {
+            if (brace > 0) --brace;
+        }
+        if (paren != 0 || bracket != 0 || brace != 0) continue;
+        if (t == TokenType::TOKEN_SEMICOLON) return false;
+        if (t == TokenType::TOKEN_QUESTION) sawTernary = true;
+        // A top-level ':' before any ';' is the range-for separator. A
+        // ternary '?' earlier in the header means this is the classic form.
+        if (t == TokenType::TOKEN_COLON) return !sawTernary;
+    }
+    return false;
 }
 
 std::string Parser::parseQualifiedTypeName() {

@@ -998,6 +998,26 @@ TEST_F(ParserStmtTest, IfElseStatement) {
     EXPECT_NE(ifStmt->elseStmt, nullptr);
 }
 
+TEST_F(ParserStmtTest, IfInitStatement) {
+    auto stmt = parseStmt("int32 f() { if (int32 x = g(); x) { } }");
+    ASSERT_NE(stmt, nullptr);
+    auto ifStmt = dynamic_cast<IfStmtAST*>(stmt);
+    ASSERT_NE(ifStmt, nullptr);
+    EXPECT_NE(ifStmt->init, nullptr);
+    EXPECT_NE(ifStmt->cond, nullptr);
+    EXPECT_NE(ifStmt->thenStmt, nullptr);
+}
+
+TEST_F(ParserStmtTest, IfInitExpressionStatement) {
+    auto stmt = parseStmt("int32 f() { if (x = 1; x) { } }");
+    ASSERT_NE(stmt, nullptr);
+    auto ifStmt = dynamic_cast<IfStmtAST*>(stmt);
+    ASSERT_NE(ifStmt, nullptr);
+    EXPECT_NE(ifStmt->init, nullptr);
+    EXPECT_NE(dynamic_cast<ExprStmtAST*>(ifStmt->init.get()), nullptr);
+    EXPECT_NE(ifStmt->cond, nullptr);
+}
+
 TEST_F(ParserStmtTest, WhileStatement) {
     auto stmt = parseStmt("int32 f() { while (1) { } }");
     ASSERT_NE(stmt, nullptr);
@@ -1050,6 +1070,34 @@ TEST_F(ParserStmtTest, ForEmptyInit) {
     EXPECT_EQ(forStmt->init, nullptr);
     EXPECT_NE(forStmt->cond, nullptr);
     EXPECT_EQ(forStmt->inc, nullptr);
+}
+
+TEST_F(ParserStmtTest, RangeForStatement) {
+    auto stmt = parseStmt("int32 f() { for (int32 x : a) { } }");
+    ASSERT_NE(stmt, nullptr);
+    auto rangeFor = dynamic_cast<RangeForStmtAST*>(stmt);
+    ASSERT_NE(rangeFor, nullptr);
+    ASSERT_NE(rangeFor->varType, nullptr);
+    EXPECT_EQ(rangeFor->varType->kind, TypeKind::Int32);
+    EXPECT_EQ(rangeFor->varName, "x");
+    EXPECT_NE(rangeFor->range, nullptr);
+    EXPECT_NE(rangeFor->body, nullptr);
+}
+
+TEST_F(ParserStmtTest, RangeForReferenceAndAuto) {
+    auto refStmt = parseStmt("int32 f() { for (int32& x : a) { } }");
+    ASSERT_NE(refStmt, nullptr);
+    auto refFor = dynamic_cast<RangeForStmtAST*>(refStmt);
+    ASSERT_NE(refFor, nullptr);
+    ASSERT_NE(refFor->varType, nullptr);
+    EXPECT_TRUE(refFor->varType->isReference);
+
+    auto autoStmt = parseStmt("int32 f() { for (auto x : a) { } }");
+    ASSERT_NE(autoStmt, nullptr);
+    auto autoFor = dynamic_cast<RangeForStmtAST*>(autoStmt);
+    ASSERT_NE(autoFor, nullptr);
+    ASSERT_NE(autoFor->varType, nullptr);
+    EXPECT_EQ(autoFor->varType->kind, TypeKind::Auto);
 }
 
 TEST_F(ParserStmtTest, BreakStatement) {

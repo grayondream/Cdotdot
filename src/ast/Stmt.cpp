@@ -149,8 +149,19 @@ llvm::Value* ReturnStmtAST::codegen(CodegenContext& ctx) {
 }
 
 llvm::Value* IfStmtAST::codegen(CodegenContext& ctx) {
+    if (init) {
+        ctx.pushScope();
+        // Statement codegen returns nullptr for valid statements such as
+        // expression statements; failure is reported through the builder or
+        // sema, so do not treat the return value as a success flag.
+        init->codegen(ctx);
+    }
+
     llvm::Value* condVal = evalCondition(ctx, *cond);
-    if (!condVal) return nullptr;
+    if (!condVal) {
+        if (init) ctx.popScope();
+        return nullptr;
+    }
 
     auto& builder = ctx.getBuilder();
     llvm::Function* func = builder.GetInsertBlock()->getParent();
@@ -176,6 +187,7 @@ llvm::Value* IfStmtAST::codegen(CodegenContext& ctx) {
     }
 
     builder.SetInsertPoint(mergeBB);
+    if (init) ctx.popScope();
     return nullptr;
 }
 
@@ -277,6 +289,154 @@ llvm::Value* ForStmtAST::codegen(CodegenContext& ctx) {
     ctx.popScope();
 
     ctx.getBuilder().SetInsertPoint(endBB);
+    return nullptr;
+}
+
+llvm::Value* RangeForStmtAST::codegen(CodegenContext& ctx) {
+    auto& builder = ctx.getBuilder();
+    llvm::LLVMContext& c = ctx.getContext();
+    auto* i64Ty = llvm::Type::getInt64Ty(c);
+
+    Type* rt = stripTypedefPreservingQualifiers(range->type);
+    if (!rt || !elementType) return nullptr;
+
+    llvm::Value* basePtr = nullptr;
+    llvm::Value* len = nullptr;
+    if (rt->kind == TypeKind::Str || rt->kind == TypeKind::String) {
+        llvm::Value* v = range->codegen(ctx);
+        if (!v) return nullptr;
+        if (range->isLValue) v = ctx.readLValueValue(*range, v);
+        basePtr = builder.CreateExtractValue(v, 0, "rangefor.ptr");
+        len = builder.CreateExtractValue(v, 1, "rangefor.len");
+    } else if (rt->kind == TypeKind::Slice) {
+        llvm::Value* v = range->codegen(ctx);
+        if (!v) return nullptr;
+        if (range->isLValue) v = ctx.readLValueValue(*range, v);
+        basePtr = builder.CreateExtractValue(v, 0, "rangefor.ptr");
+        len = builder.CreateExtractValue(v, 1, "rangefor.len");
+    } else if (rt->kind == TypeKind::Array) {
+        auto* at = static_cast<ArrayType*>(rt);
+        llvm::Value* addr = range->codegen(ctx);
+        if (!addr) return nullptr;
+        if (range->isLValue) {
+            llvm::Type* arrLLVM = ctx.getLLVMType(rt);
+            basePtr = builder.CreateInBoundsGEP(
+                arrLLVM, addr,
+                {llvm::ConstantInt::get(i64Ty, 0),
+                 llvm::ConstantInt::get(i64Ty, 0)},
+                "rangefor.base");
+        } else {
+            // Array expressions already denote a pointer to their first element.
+            basePtr = addr;
+        }
+        len = llvm::ConstantInt::get(i64Ty, at->size);
+    } else {
+        return nullptr;
+    }
+
+    if (len->getType() != i64Ty) {
+        len = builder.CreateSExtOrTrunc(len, i64Ty, "rangefor.len64");
+    }
+
+    auto* idxAlloca = ctx.createEntryAlloca(i64Ty, "rangefor.idx");
+    builder.CreateStore(llvm::ConstantInt::get(i64Ty, 0), idxAlloca);
+
+    llvm::Type* varLLVM = ctx.getLLVMType(varType);
+    if (!varLLVM) return nullptr;
+    auto* varAlloca = ctx.createEntryAlloca(varLLVM, varName);
+    ctx.pushScope();
+    ctx.declareVariable(varName, varAlloca, varType);
+
+    llvm::Function* fn = builder.GetInsertBlock()->getParent();
+    auto* condBB = llvm::BasicBlock::Create(c, "rangefor.cond", fn);
+    auto* bodyBB = llvm::BasicBlock::Create(c, "rangefor.body", fn);
+    auto* incBB = llvm::BasicBlock::Create(c, "rangefor.inc", fn);
+    auto* endBB = llvm::BasicBlock::Create(c, "rangefor.end", fn);
+
+    ctx.pushBreakBlock(endBB);
+    ctx.pushContinueBlock(incBB);
+
+    builder.CreateBr(condBB);
+    builder.SetInsertPoint(condBB);
+    auto* idx = builder.CreateLoad(i64Ty, idxAlloca, "rangefor.i");
+    auto* more = builder.CreateICmpSLT(idx, len, "rangefor.more");
+    builder.CreateCondBr(more, bodyBB, endBB);
+
+    builder.SetInsertPoint(bodyBB);
+    auto* curIdx = builder.CreateLoad(i64Ty, idxAlloca, "rangefor.cur");
+    llvm::Type* elemLLVM = ctx.getLLVMType(elementType);
+    if (!elemLLVM) {
+        ctx.popContinueBlock();
+        ctx.popBreakBlock();
+        ctx.popScope();
+        return nullptr;
+    }
+    llvm::Value* elemPtr = builder.CreateGEP(elemLLVM, basePtr, curIdx,
+                                             "rangefor.elem");
+    bool needsStringCleanup = false;
+    if (isReferenceType(varType)) {
+        builder.CreateStore(elemPtr, varAlloca);
+    } else {
+        llvm::Value* elemVal = builder.CreateLoad(elemLLVM, elemPtr,
+                                                  "rangefor.value");
+        Type* varStripped = stripTypedefPreservingQualifiers(varType);
+        elemVal = ctx.castValue(elemVal, elementType, varLLVM);
+        if (!elemVal) {
+            ctx.popContinueBlock();
+            ctx.popBreakBlock();
+            ctx.popScope();
+            return nullptr;
+        }
+        if (varStripped && varStripped->kind == TypeKind::String) {
+            auto savedIP = builder.saveIP();
+            llvm::Function* copyFn = ctx.getStringCopyFn();
+            builder.restoreIP(savedIP);
+            builder.CreateCall(copyFn, {varAlloca, elemVal});
+            needsStringCleanup = true;
+        } else if (varStripped &&
+                   (varStripped->kind == TypeKind::Struct ||
+                    varStripped->kind == TypeKind::Class ||
+                    varStripped->kind == TypeKind::Optional ||
+                    varStripped->kind == TypeKind::Result) &&
+                   ctx.aggregateHasStringField(varStripped)) {
+            ctx.emitAggregateStringCopy(varAlloca, elemVal, varStripped,
+                                        /*assign=*/false);
+            needsStringCleanup = true;
+        } else {
+            builder.CreateStore(elemVal, varAlloca);
+        }
+    }
+
+    // The iteration variable is created afresh each iteration. For owning
+    // strings, release the previous iteration's value through a per-iteration
+    // defer scope; break/continue/return route through the same cleanup path.
+    if (needsStringCleanup) {
+        ctx.pushDeferScope();
+        ctx.addStringCleanup(varAlloca, varType);
+    }
+    body->codegen(ctx);
+    if (needsStringCleanup) {
+        if (builder.GetInsertBlock()->getTerminator()) {
+            ctx.discardDeferScope();
+        } else {
+            ctx.popDeferScope();
+        }
+    }
+    if (!builder.GetInsertBlock()->getTerminator()) {
+        builder.CreateBr(incBB);
+    }
+
+    builder.SetInsertPoint(incBB);
+    auto* next = builder.CreateAdd(builder.CreateLoad(i64Ty, idxAlloca),
+                                   llvm::ConstantInt::get(i64Ty, 1),
+                                   "rangefor.next");
+    builder.CreateStore(next, idxAlloca);
+    builder.CreateBr(condBB);
+
+    ctx.popContinueBlock();
+    ctx.popBreakBlock();
+    ctx.popScope();
+    builder.SetInsertPoint(endBB);
     return nullptr;
 }
 

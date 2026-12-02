@@ -588,6 +588,25 @@ void section_controlflow() {
     }
     check(cont == 3, "break/continue");
 
+    int32 ifinit = 0;
+    if (int32 v = 2; v > 1) {
+        ifinit = v;
+    } else {
+        ifinit = 9;
+    }
+    check(ifinit == 2, "if-init");
+
+    int32 rarr[4] = {1, 2, 3, 4};
+    int32 rsum = 0;
+    for (int32 v : rarr) {
+        rsum = rsum + v;
+    }
+    check(rsum == 10, "range-for array");
+    for (int32& v : rarr) {
+        v = v + 1;
+    }
+    check(rarr[0] == 2 && rarr[3] == 5, "range-for reference");
+
     trace = 0;
     {
         defer tick(1);

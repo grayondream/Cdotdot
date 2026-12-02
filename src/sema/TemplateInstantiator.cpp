@@ -433,9 +433,16 @@ std::unique_ptr<StmtAST> TemplateInstantiator::cloneStmt(const StmtAST* s) {
     } else if (auto* rs = dynamic_cast<const ReturnStmtAST*>(s)) {
         out = std::make_unique<ReturnStmtAST>(cloneExpr(rs->value.get()));
     } else if (auto* is = dynamic_cast<const IfStmtAST*>(s)) {
-        out = std::make_unique<IfStmtAST>(cloneExpr(is->cond.get()),
-                                          cloneStmt(is->thenStmt.get()),
-                                          cloneStmt(is->elseStmt.get()));
+        if (is->init) {
+            out = std::make_unique<IfStmtAST>(cloneStmt(is->init.get()),
+                                              cloneExpr(is->cond.get()),
+                                              cloneStmt(is->thenStmt.get()),
+                                              cloneStmt(is->elseStmt.get()));
+        } else {
+            out = std::make_unique<IfStmtAST>(cloneExpr(is->cond.get()),
+                                              cloneStmt(is->thenStmt.get()),
+                                              cloneStmt(is->elseStmt.get()));
+        }
     } else if (auto* ws = dynamic_cast<const WhileStmtAST*>(s)) {
         out = std::make_unique<WhileStmtAST>(cloneExpr(ws->cond.get()),
                                              cloneStmt(ws->body.get()));
@@ -447,6 +454,10 @@ std::unique_ptr<StmtAST> TemplateInstantiator::cloneStmt(const StmtAST* s) {
                                            cloneExpr(fs->cond.get()),
                                            cloneExpr(fs->inc.get()),
                                            cloneStmt(fs->body.get()));
+    } else if (auto* rf = dynamic_cast<const RangeForStmtAST*>(s)) {
+        out = std::make_unique<RangeForStmtAST>(
+            rewrite(rf->varType), rf->varName, cloneExpr(rf->range.get()),
+            cloneStmt(rf->body.get()));
     } else if (auto* sw = dynamic_cast<const SwitchStmtAST*>(s)) {
         std::vector<std::unique_ptr<StmtAST>> cases;
         std::vector<std::unique_ptr<ExprAST>> labels;

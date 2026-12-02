@@ -37,6 +37,8 @@ private:
     bool check(TokenType type) const;
 
     bool isTypeStart() const;
+    bool isDeclarationStart() const;
+    bool isRangeForHeader() const;
 
     // INF-03 / P0-06: stamp an AST node with the source position of the token it
     // originates from, so semantic diagnostics carry file:line:col. A null
