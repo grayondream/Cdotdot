@@ -2099,3 +2099,13 @@
 - 用 `slice_from` 返回 `StringView[]`，`slice_data` + `free` 释放；空分隔符运行时 panic。
 - 测试：`test_std_string_manual.cpp` 的 SplitLibraryExec / SplitEmptySepCompilesPanic。
 - 验证：聚焦 2/2；全量 **2222/2222** 通过。
+
+## 2026-12-08 Task 6: 标准库迁移到 String/StringView
+
+- `libs/std/{string,mem,fs,path,parse,os,hash,testing}.cdd`：`string_view`/`string` 迁到 `StringView`/`String`；加 `import std.string;`；`String::new`、`.len` 字段、`.view()`、显式 `destroy()`；`str_from_c` → `sv_checked`。
+- `std.string` 高层 API 改为库类型，并为字面量保留 `const char*` 重载；`std::split` 保持 `std::` 命名空间。
+- `std.hash` 拆出 `hash_string_view`/`hash_key_string_view`/`equal_string_view`，保留 builtin `string_view` 的 `hash_string`/`hash_key_string`/`equal_string` 供 constexpr 容器使用。
+- 修复 `ModuleLoader::loadModuleFile`：先加载/解析被导入模块，再解析当前模块，使模块间接导入的导出类型可见（新增 `ModuleLoaderTest.NestedModuleImportsRegisterExportedTypes`）。
+- 新增 `tests/e2e/TestHarness.h`（preloadImports + JIT）并迁移 `test_std_string_lib`/`test_std_system`/`test_std_text`。
+- CT HashMap 的 string_view 键用例暂时改为 int32 键（Task 10 处理 CT 字符串）；其余 CT 用例保持。
+- 验证：聚焦 stdlib 31/31；全量 **2223/2223**；all_features `ALL FEATURES OK`。

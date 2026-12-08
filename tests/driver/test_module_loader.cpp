@@ -132,6 +132,58 @@ TEST_F(ModuleLoaderTest, ProcessImportsSplicesDeclarations) {
     fs::remove_all(dir);
 }
 
+TEST_F(ModuleLoaderTest, NestedModuleImportsRegisterExportedTypes) {
+    const fs::path dir = fs::temp_directory_path() / "cdd_nested_import_types_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    {
+        std::ofstream out(dir / "types.cdd");
+        out << "module types;\nexport struct P { int32 x; };\n";
+    }
+    {
+        std::ofstream out(dir / "mid.cdd");
+        out << "module mid;\nimport types;\nexport int32 get(P p) { return p.x; }\n";
+    }
+    const std::string mainSource = R"(
+        module main;
+        import mid;
+        int32 main() {
+            P p;
+            p.x = 7;
+            return get(p) - 7;
+        }
+    )";
+    const std::string mainPath = (dir / "main.cdd").string();
+    Lexer lexer(mainPath, mainSource);
+    auto tokens = lexer.tokenize();
+    ASSERT_TRUE(lexer.getDiagnostics().empty());
+
+    std::set<std::string> loaded;
+    std::vector<std::unique_ptr<DeclAST>> imported;
+    std::vector<std::string> errors;
+    cdd::preloadImports(cdd::collectImportSpecifiers(tokens), dir.string(),
+                        cdd::ModuleSearchPaths{{dir.string()}}, loaded, imported,
+                        errors);
+    for (const auto& e : errors) ADD_FAILURE() << e;
+    ASSERT_TRUE(errors.empty());
+
+    Parser parser(tokens);
+    auto ast = parser.parse();
+    ASSERT_NE(ast, nullptr);
+    for (const auto& d : parser.getErrors()) ADD_FAILURE() << d.formatWithSeverity();
+    ASSERT_TRUE(parser.getErrors().empty());
+    ast->declarations.insert(ast->declarations.begin(),
+                             std::make_move_iterator(imported.begin()),
+                             std::make_move_iterator(imported.end()));
+
+    SemanticAnalyzer analyzer;
+    analyzer.analyze(*ast);
+    for (const auto& e : analyzer.getErrors()) ADD_FAILURE() << e.formatWithSeverity();
+    ASSERT_TRUE(analyzer.getErrors().empty());
+    EXPECT_EQ(jitRun(*ast), 0);
+    fs::remove_all(dir);
+}
+
 TEST_F(ModuleLoaderTest, CyclicImportsReported) {
     const fs::path dir = fs::temp_directory_path() / "cdd_module_cycle_test";
     fs::remove_all(dir);

@@ -3,6 +3,8 @@
 // abort (same non-recoverable policy as the language's assert/panic).
 module std.testing;
 
+import std.string;
+
 import std.parse;
 
 extern int32 dprintf(int32 fd, const char* format, ...);
@@ -10,21 +12,21 @@ extern void abort();
 
 export namespace std {
 
-void fail(string_view message) {
+void fail(StringView message) {
     dprintf(2, "test failure: %.*s\n", (int32)message.len, message.data);
     abort();
 }
 
-void expect(bool condition, string_view message) {
+void expect(bool condition, StringView message) {
     if (!condition) {
         fail(message);
     }
 }
 
-void expect_eq_i64(int64 actual, int64 expected, string_view message) {
+void expect_eq_i64(int64 actual, int64 expected, StringView message) {
     if (actual != expected) {
-        string a = to_string_i64(actual, 10);
-        string e = to_string_i64(expected, 10);
+        String a = to_string_i64(actual, 10);
+        String e = to_string_i64(expected, 10);
         dprintf(2, "test failure: %.*s (actual=%.*s expected=%.*s)\n",
                 (int32)message.len, message.data,
                 (int32)a.len, a.data,
@@ -35,7 +37,7 @@ void expect_eq_i64(int64 actual, int64 expected, string_view message) {
     }
 }
 
-void expect_eq_str(string_view actual, string_view expected, string_view message) {
+void expect_eq_str(StringView actual, StringView expected, StringView message) {
     if (!(actual == expected)) {
         dprintf(2, "test failure: %.*s (actual=%.*s expected=%.*s)\n",
                 (int32)message.len, message.data,
@@ -43,6 +45,18 @@ void expect_eq_str(string_view actual, string_view expected, string_view message
                 (int32)expected.len, expected.data);
         abort();
     }
+}
+
+void fail(const char* message) { fail(sv(message)); }
+void expect(bool condition, const char* message) { expect(condition, sv(message)); }
+void expect_eq_i64(int64 actual, int64 expected, const char* message) {
+    expect_eq_i64(actual, expected, sv(message));
+}
+void expect_eq_str(StringView actual, StringView expected, const char* message) {
+    expect_eq_str(actual, expected, sv(message));
+}
+void expect_eq_str(const char* actual, const char* expected, const char* message) {
+    expect_eq_str(sv(actual), sv(expected), sv(message));
 }
 
 } // namespace std

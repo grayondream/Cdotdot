@@ -6,6 +6,8 @@
 // Owned containers use explicit init/destroy (C semantics).
 module std.mem;
 
+import std.string;
+
 extern void* mi_malloc(usize size);
 extern void* mi_calloc(usize count, usize size);
 extern void* mi_realloc(void* ptr, usize size);
@@ -62,8 +64,8 @@ int32 bytes_compare(void* a, void* b, usize n) {
 }
 
 // Allocator backend identity (compile-time constant visible to callers).
-string_view backend_name() {
-    return "mimalloc";
+StringView backend_name() {
+    return sv("mimalloc");
 }
 
 // ----- alignment helpers -----

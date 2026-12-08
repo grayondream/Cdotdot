@@ -24,6 +24,8 @@
 
 #include <spdlog/spdlog.h>
 
+#include "TestHarness.h"
+
 namespace {
 
 class StdTextTest : public ::testing::Test {
@@ -98,7 +100,7 @@ static int runWithImports(const std::string& source, const std::string& filename
 } // namespace
 
 TEST_F(StdTextTest, SortAndBinarySearch) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.sort;
         int32 cmp(int32 a, int32 b) {
             if (a < b) return -1;
@@ -120,8 +122,9 @@ TEST_F(StdTextTest, SortAndBinarySearch) {
 }
 
 TEST_F(StdTextTest, ParseAndRenderIntegers) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.parse;
+        import std.string;
         int32 main() {
             int32 i = 0;
             if (!std::parse_i32("-123", &i) || i != -123) return 1;
@@ -130,13 +133,13 @@ TEST_F(StdTextTest, ParseAndRenderIntegers) {
             uint64 u = 0;
             if (!std::parse_u64("11111111", 2, &u) || u != 255) return 3;
             if (std::parse_i32("12x", &i)) return 4;
-            string s = std::to_string_i64(-255, 16);
-            string_view sv = s;
-            if (sv != "-ff") return 5;
+            String s = std::to_string_i64(-255, 16);
+            StringView vs = s.view();
+            if (vs != sv("-ff")) return 5;
             s.destroy();
-            string t = std::to_string_i64(42, 10);
-            string_view tv = t;
-            if (tv != "42") return 6;
+            String t = std::to_string_i64(42, 10);
+            StringView tv = t.view();
+            if (tv != sv("42")) return 6;
             t.destroy();
             float64 f = 0.0;
             if (!std::parse_float64("1.5e2", &f) || f != 150.0) return 7;
@@ -146,8 +149,9 @@ TEST_F(StdTextTest, ParseAndRenderIntegers) {
 }
 
 TEST_F(StdTextTest, ParseOverflowAndTrailingJunkRejected) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.parse;
+        import std.string;
         int32 main() {
             int32 i = 0;
             if (std::parse_i32("2147483648", &i)) return 1;
@@ -160,9 +164,9 @@ TEST_F(StdTextTest, ParseOverflowAndTrailingJunkRejected) {
             float64 f = 0.0;
             if (std::parse_float64("12x", &f)) return 6;
             if (std::parse_float64("1e999999999", &f)) return 7;
-            string s = std::to_string_u64(18446744073709551615ul, 10);
-            string_view sv = s;
-            if (sv != "18446744073709551615") return 8;
+            String s = std::to_string_u64(18446744073709551615ul, 10);
+            StringView vs = s.view();
+            if (vs != sv("18446744073709551615")) return 8;
             s.destroy();
             return 0;
         }
@@ -170,34 +174,36 @@ TEST_F(StdTextTest, ParseOverflowAndTrailingJunkRejected) {
 }
 
 TEST_F(StdTextTest, HashBytesMatchesStringForUtf8) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.hash;
+        import std.string;
         int32 main() {
-            string_view s = "é";
-            uint64 a = std::hash_string(s);
-            uint64 b = std::hash_bytes((void*)s.data, s.len());
+            StringView s = sv("é");
+            uint64 a = std::hash_string_view(s);
+            uint64 b = std::hash_bytes((void*)s.data, s.len);
             return a == b ? 0 : 1;
         }
     )", "text_hash_utf8.cdd"), 0);
 }
 
 TEST_F(StdTextTest, AsciiAndPath) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.ascii;
         import std.path;
+        import std.string;
         int32 main() {
             if (!std::is_alpha('a') || std::is_alpha('1')) return 1;
             if (!std::is_digit('7') || std::is_digit('x')) return 2;
             if (std::to_upper('q') != 'Q' || std::to_lower('Q') != 'q') return 3;
             if (!std::is_hex_digit('F') || std::to_digit('F') != 15) return 4;
 
-            if (std::basename("/tmp/a.txt") != "a.txt") return 5;
-            if (std::dirname("/tmp/a.txt") != "/tmp") return 6;
-            if (std::extension("a.txt") != ".txt") return 7;
-            if (std::stem("a.txt") != "a") return 8;
-            string j = std::join("/tmp", "data/file.bin");
-            string_view jv = j;
-            if (jv != "/tmp/data/file.bin") return 9;
+            if (std::basename("/tmp/a.txt") != sv("a.txt")) return 5;
+            if (std::dirname("/tmp/a.txt") != sv("/tmp")) return 6;
+            if (std::extension("a.txt") != sv(".txt")) return 7;
+            if (std::stem("a.txt") != sv("a")) return 8;
+            String j = std::join("/tmp", "data/file.bin");
+            StringView jv = j.view();
+            if (jv != sv("/tmp/data/file.bin")) return 9;
             j.destroy();
             return 0;
         }
@@ -205,13 +211,14 @@ TEST_F(StdTextTest, AsciiAndPath) {
 }
 
 TEST_F(StdTextTest, HashStability) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.hash;
+        import std.string;
         int32 main() {
-            uint64 a = std::hash_string("hello");
-            uint64 b = std::hash_string("hello");
+            uint64 a = std::hash_string_view(sv("hello"));
+            uint64 b = std::hash_string_view(sv("hello"));
             if (a != b || a == 0) return 1;
-            if (std::hash_string("world") == a) return 2;
+            if (std::hash_string_view(sv("world")) == a) return 2;
             if (std::hash_u64(0) == std::hash_u64(1)) return 3;
             uint64 c = std::hash_combine(1, 2);
             uint64 d = std::hash_combine(1, 3);

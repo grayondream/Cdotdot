@@ -1,7 +1,9 @@
 // ===== std.os — process/environment facade =====
 // Import with `import std.os;`. Thin libc bindings; no shell escaping is done
-// by run() (the caller owns the command string).
+// by run() (the caller owns the command String).
 module std.os;
+
+import std.string;
 
 extern char* getenv(const char* name);
 extern int32 setenv(const char* name, const char* value, int32 overwrite);
@@ -11,35 +13,35 @@ extern int32 getpid();
 
 export namespace std {
 
-// Returns an owned copy, or an empty string when the variable is unset.
-string env_get(string_view name) {
-    string n = string.new(name);
+// Returns an owned copy, or an empty String when the variable is unset.
+String env_get(StringView name) {
+    String n = String::new(name);
     char* v = getenv(n.data);
     n.destroy();
     if (v == nullptr) {
-        return string.new("");
+        return String::new("");
     }
-    return string.new(str_from_c(v));
+    return String::new(sv_checked(v));
 }
 
-bool env_set(string_view name, string_view value) {
-    string n = string.new(name);
-    string v = string.new(value);
+bool env_set(StringView name, StringView value) {
+    String n = String::new(name);
+    String v = String::new(value);
     int32 rc = setenv(n.data, v.data, 1);
     n.destroy();
     v.destroy();
     return rc == 0;
 }
 
-bool env_unset(string_view name) {
-    string n = string.new(name);
+bool env_unset(StringView name) {
+    String n = String::new(name);
     int32 rc = unsetenv(n.data);
     n.destroy();
     return rc == 0;
 }
 
-int32 run(string_view command) {
-    string c = string.new(command);
+int32 run(StringView command) {
+    String c = String::new(command);
     int32 rc = system(c.data);
     c.destroy();
     return rc;
@@ -48,5 +50,12 @@ int32 run(string_view command) {
 int32 pid() {
     return getpid();
 }
+
+String env_get(const char* name) { return env_get(sv(name)); }
+bool env_set(const char* name, const char* value) {
+    return env_set(sv(name), sv(value));
+}
+bool env_unset(const char* name) { return env_unset(sv(name)); }
+int32 run(const char* command) { return run(sv(command)); }
 
 } // namespace std

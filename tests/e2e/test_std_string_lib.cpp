@@ -25,6 +25,8 @@
 
 #include <spdlog/spdlog.h>
 
+#include "TestHarness.h"
+
 namespace {
 
 class StdStringLibTest : public ::testing::Test {
@@ -112,10 +114,10 @@ static std::string compileIRWithImports(const std::string& source, const std::st
 } // namespace
 
 TEST_F(StdStringLibTest, ContainsStartsEndsExec) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            string_view s = "hello world";
+            StringView s = sv("hello world");
             if (!std::contains(s, "lo w")) { return 1; }
             if (std::contains(s, "xyz")) { return 2; }
             if (!std::starts_with(s, "hello")) { return 3; }
@@ -128,52 +130,54 @@ TEST_F(StdStringLibTest, ContainsStartsEndsExec) {
 }
 
 TEST_F(StdStringLibTest, TrimExec) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            string_view s = "  \t hi there \n ";
-            string_view l = std::trim_left(s);
-            if (l == "hi there \n ") { return 0; }
-            string_view r = std::trim_right(s);
-            if (r == "  \t hi there") { return 0; }
-            string_view b = std::trim(s);
-            if (b == "hi there") { return 0; }
+            StringView s = sv("  \t hi there \n ");
+            StringView l = std::trim_left(s);
+            if (l == sv("hi there \n ")) { return 0; }
+            StringView r = std::trim_right(s);
+            if (r == sv("  \t hi there")) { return 0; }
+            StringView b = std::trim(s);
+            if (b == sv("hi there")) { return 0; }
             return 9;
         }
     )", "sslib02.cdd"), 0);
 }
 
 TEST_F(StdStringLibTest, JoinExec) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            string_view[] parts = split("a,b,c", ",");
-            string j = std::join(parts, "-");
-            string_view v = j;
-            if (v == "a-b-c") { return 0; }
+            StringView[] parts = std::split("a,b,c", ",");
+            String j = std::join(parts, "-");
+            StringView v = j.view();
+            if (v == sv("a-b-c")) { j.destroy(); std::split_destroy(parts); return 0; }
             j.destroy();
-            string_view[] empty;
-            string e = std::join(empty, "-");
-            if (e.len() == 0) { return 0; }
+            std::split_destroy(parts);
+            StringView[] empty;
+            String e = std::join(empty, "-");
+            if (e.len == 0) { e.destroy(); return 0; }
+            e.destroy();
             return 9;
         }
     )", "sslib03.cdd"), 0);
 }
 
 TEST_F(StdStringLibTest, ConcatRepeatExec) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            string a = std::concat("ab", "cd");
-            string_view va = a;
-            if (va == "abcd") { return 0; }
+            String a = std::concat("ab", "cd");
+            StringView va = a.view();
+            if (va == sv("abcd")) { a.destroy(); return 0; }
             a.destroy();
-            string r = std::repeat("ab", 3);
-            string_view vr = r;
-            if (vr == "ababab") { return 0; }
+            String r = std::repeat("ab", 3);
+            StringView vr = r.view();
+            if (vr == sv("ababab")) { r.destroy(); return 0; }
             r.destroy();
-            string z = std::repeat("ab", 0);
-            if (z.len() == 0) { return 0; }
+            String z = std::repeat("ab", 0);
+            if (z.len == 0) { z.destroy(); return 0; }
             z.destroy();
             return 9;
         }
@@ -183,15 +187,15 @@ TEST_F(StdStringLibTest, ConcatRepeatExec) {
 // 字符串构建惯用法：string 自身即 builder（P1-06 append/push）。
 // 独立 StrBuilder 类挂账：class 无法跨模块导出（parse 期类型名注册先于 import）。
 TEST_F(StdStringLibTest, BuilderIdiomExec) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            string b = string.new("");
-            b.append("x");
+            String b = String::new("");
+            b.append(sv("x"));
             b.push('y');
-            if (b.len() != 2) { return 1; }
-            string_view v = b;
-            if (v == "xy") { return 0; }
+            if (b.len != 2) { b.destroy(); return 1; }
+            StringView v = b.view();
+            if (v == sv("xy")) { b.destroy(); return 0; }
             b.destroy();
             return 9;
         }
@@ -199,12 +203,12 @@ TEST_F(StdStringLibTest, BuilderIdiomExec) {
 }
 
 TEST_F(StdStringLibTest, Utf8SubExec) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            string_view s = "héllo";
-            string_view t = std::utf8_sub(s, 1, 2);
-            if (t == "él") { return 0; }
+            StringView s = sv("héllo");
+            StringView t = std::utf8_sub(s, 1, 2);
+            if (t == sv("él")) { return 0; }
             return 9;
         }
     )", "sslib06.cdd"), 0);
@@ -212,12 +216,14 @@ TEST_F(StdStringLibTest, Utf8SubExec) {
 
 TEST_F(StdStringLibTest, SplitDynamicEmptySepPanicPath) {
     // 动态空 sep 运行时 panic——钉编译路径存在（不执行，abort）。
-    std::string ir = compileIRWithImports(R"(
+    std::string ir = cdd_test::compileIRWithImports(R"(
         import std.string;
         int32 main() {
-            string e = string.new("");
-            string_view sep = e;
-            string_view[] parts = split("a", sep);
+            String e = String::new("");
+            StringView sep = e.view();
+            StringView[] parts = std::split("a", sep);
+            std::split_destroy(parts);
+            e.destroy();
             return 0;
         }
     )", "sslib07.cdd");

@@ -344,6 +344,8 @@ StringView[] split(StringView s, StringView sep) {
 StringView[] split(const char* s, const char* sep) {
     return split(sv(s), sv(sep));
 }
+StringView[] split(StringView s, const char* sep) { return split(s, sv(sep)); }
+StringView[] split(const char* s, StringView sep) { return split(sv(s), sep); }
 
 void split_destroy(StringView[] parts) {
     if (parts.len == 0) return;
@@ -352,46 +354,52 @@ void split_destroy(StringView[] parts) {
 
 // ----- 谓词 -----
 
-bool contains(string_view s, string_view sub) {
+bool contains(StringView s, StringView sub) {
     return s.find(sub) >= 0;
 }
+bool contains(StringView s, const char* sub) { return contains(s, sv(sub)); }
 
-bool starts_with(string_view s, string_view prefix) {
+bool starts_with(StringView s, StringView prefix) {
     return s.find(prefix) == 0;
 }
+bool starts_with(StringView s, const char* prefix) { return starts_with(s, sv(prefix)); }
 
-bool ends_with(string_view s, string_view suffix) {
-    if (suffix.len() > s.len()) { return false; }
-    string_view tail = s.sub(s.len() - suffix.len(), s.len());
+bool ends_with(StringView s, StringView suffix) {
+    if (suffix.len > s.len) { return false; }
+    StringView tail = s.sub(s.len - suffix.len, s.len);
     return tail == suffix;
 }
+bool ends_with(StringView s, const char* suffix) { return ends_with(s, sv(suffix)); }
 
 // ----- 裁剪（零拷贝视图） -----
 
-string_view trim_left(string_view s) {
+StringView trim_left(StringView s) {
     usize i = 0;
-    while (i < s.len() && isspace(s.char_at(i))) {
+    while (i < s.len && isspace(s.char_at(i))) {
         i = i + 1;
     }
-    return s.sub(i, s.len());
+    return s.sub(i, s.len);
 }
+StringView trim_left(const char* s) { return trim_left(sv(s)); }
 
-string_view trim_right(string_view s) {
-    usize n = s.len();
+StringView trim_right(StringView s) {
+    usize n = s.len;
     while (n > 0 && isspace(s.char_at(n - 1))) {
         n = n - 1;
     }
     return s.sub(0, n);
 }
+StringView trim_right(const char* s) { return trim_right(sv(s)); }
 
-string_view trim(string_view s) {
+StringView trim(StringView s) {
     return trim_left(trim_right(s));
 }
+StringView trim(const char* s) { return trim(sv(s)); }
 
 // ----- 拼接（新分配，调用方 destroy） -----
 
-string join(string_view[] parts, string_view sep) {
-    string out = string.new("");
+String join(StringView[] parts, StringView sep) {
+    String out = String::new(sv(""));
     usize n = parts.len;
     usize i = 0;
     while (i < n) {
@@ -403,15 +411,17 @@ string join(string_view[] parts, string_view sep) {
     }
     return out;
 }
+String join(StringView[] parts, const char* sep) { return join(parts, sv(sep)); }
 
-string concat(string_view a, string_view b) {
-    string out = string.new(a);
+String concat(StringView a, StringView b) {
+    String out = String::new(a);
     out.append(b);
     return out;
 }
+String concat(const char* a, const char* b) { return concat(sv(a), sv(b)); }
 
-string repeat(string_view s, usize n) {
-    string out = string.new("");
+String repeat(StringView s, usize n) {
+    String out = String::new(sv(""));
     usize i = 0;
     while (i < n) {
         out.append(s);
@@ -419,23 +429,27 @@ string repeat(string_view s, usize n) {
     }
     return out;
 }
+String repeat(const char* s, usize n) { return repeat(sv(s), n); }
 
 // ----- UTF-8 码点切片（零拷贝视图） -----
 
-string_view utf8_sub(string_view s, usize start_cp, usize len_cp) {
+StringView utf8_sub(StringView s, usize start_cp, usize len_cp) {
     usize byteStart = 0;
     usize i = 0;
-    while (i < start_cp && byteStart < s.len()) {
+    while (i < start_cp && byteStart < s.len) {
         byteStart = byteStart + s.char_len_at(byteStart);
         i = i + 1;
     }
     usize byteEnd = byteStart;
     usize j = 0;
-    while (j < len_cp && byteEnd < s.len()) {
+    while (j < len_cp && byteEnd < s.len) {
         byteEnd = byteEnd + s.char_len_at(byteEnd);
         j = j + 1;
     }
     return s.sub(byteStart, byteEnd);
+}
+StringView utf8_sub(const char* s, usize start_cp, usize len_cp) {
+    return utf8_sub(sv(s), start_cp, len_cp);
 }
 
 } // namespace std

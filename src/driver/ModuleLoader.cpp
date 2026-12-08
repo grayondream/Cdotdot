@@ -249,6 +249,28 @@ void loadModuleFile(const std::string& path,
         return;
     }
 
+    // Load this module's imports BEFORE parsing it: exported types from an
+    // imported module must be registered in TypeContext while this module's
+    // declarations are parsed. The old order parsed first and only then
+    // loaded imports, so a module could not name an imported exported type.
+    active.push_back(canonical);
+    ModuleSearchPaths childPaths = paths;
+    childPaths.dirs.insert(childPaths.dirs.begin(),
+                           canonicalPath(fs::path(canonical).parent_path().string()));
+    for (const std::string& spec : collectImportSpecifiers(tokens)) {
+        if (isLegacySmcSpecifier(spec)) {
+            errors.push_back(legacyImportError(spec, canonical));
+            continue;
+        }
+        std::string resolved = resolveImport(spec, childPaths);
+        if (resolved.empty()) {
+            errors.push_back(canonical + ": cannot resolve import '" + spec + "'");
+            continue;
+        }
+        loadModuleFile(resolved, spec, childPaths, loaded, active, out, errors);
+    }
+    active.pop_back();
+
     Parser parser(tokens);
     auto ast = parser.parse();
     if (!ast) {
@@ -279,24 +301,8 @@ void loadModuleFile(const std::string& path,
         tagModuleDecls(ast->declarations, ast->moduleName);
     }
 
-    // Resolve this module's imports first (imported declarations before ours).
-    active.push_back(canonical);
-    ModuleSearchPaths childPaths = paths;
-    childPaths.dirs.insert(childPaths.dirs.begin(),
-                           canonicalPath(fs::path(canonical).parent_path().string()));
-    for (const std::string& spec : ast->imports) {
-        if (isLegacySmcSpecifier(spec)) {
-            errors.push_back(legacyImportError(spec, canonical));
-            continue;
-        }
-        std::string resolved = resolveImport(spec, childPaths);
-        if (resolved.empty()) {
-            errors.push_back(canonical + ": cannot resolve import '" + spec + "'");
-            continue;
-        }
-        loadModuleFile(resolved, spec, childPaths, loaded, active, out, errors);
-    }
-    active.pop_back();
+    // Imported declarations were loaded before parsing this module, so they
+    // already precede ours in `out`.
 
     for (auto& decl : ast->declarations) {
         out.push_back(std::move(decl));

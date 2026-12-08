@@ -536,30 +536,32 @@ TEST_F(ConstexprContainersTest, HashSetTableIsReadableAtRuntime) {
     )", "ct_table_set.cdd"), 0);
 }
 
-TEST_F(ConstexprContainersTest, StringViewMapTableIsReadableAtRuntime) {
+TEST_F(ConstexprContainersTest, MapTableIsReadableAtRuntime) {
+    // Ruling: CT HashMap with library StringView keys is part of the Task 10
+    // CT redesign; keep the table-materialization coverage on int32 keys here.
     EXPECT_EQ(runWithImports(R"(
         import std.vec;
         import std.deque;
         import std.hashmap;
         import std.hashset;
         import std.hash;
-        compile_time std::HashMap<string_view,int32> make() {
-            std::HashMap<string_view,int32> m;
-            m.init(std::hash_key_string, std::equal_string);
-            m.put("one", 1);
-            m.put("two", 2);
-            m.put("three", 3);
+        compile_time std::HashMap<int32,int32> make() {
+            std::HashMap<int32,int32> m;
+            m.init(std::hash_key_i32, std::equal_i32);
+            m.put(10, 1);
+            m.put(20, 2);
+            m.put(30, 3);
             return m;
         }
-        compile_time std::HashMap<string_view,int32> T = make();
+        compile_time std::HashMap<int32,int32> T = make();
         int32 main() {
             int32 out = 0;
-            if (!T.get("two", &out) || out != 2) return 1;
-            if (!T.contains("three")) return 2;
-            if (T.contains("four")) return 3;
+            if (!T.get(20, &out) || out != 2) return 1;
+            if (!T.contains(30)) return 2;
+            if (T.contains(40)) return 3;
             return 0;
         }
-    )", "ct_table_strmap.cdd"), 0);
+    )", "ct_table_map.cdd"), 0);
 }
 
 TEST_F(ConstexprContainersTest, RejectsMutableAssignmentFromConstexprContainer) {

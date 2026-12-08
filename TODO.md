@@ -1,3 +1,4 @@
+> **进度快照（2026-12-08，string-as-library Task 1-6）**：编译器只保留字面量的迁移进行中——已加入 `slice_from`/`slice_data`、char-view 打印、库 `StringView`/`String`/`std::split`；标准库与 `test_std_string_lib`/`test_std_system`/`test_std_text` 已迁移到临时库类型。修复了模块间接导入导出类型的加载顺序（imported module 先于 importer 解析）。全量 **2223/2223** 通过；`all_features` 输出 `ALL FEATURES OK`。
 # CDD 1.0 详细待办（工程 backlog）
 
 > **进度快照（2026-12-02，if-init + range-for）**：① `if (init; cond)` 支持声明语句与表达式语句；init 引入的作用域覆盖 condition/then/else，离开 if 后失效，`auto` 按普通局部变量推断。② `for (T x : range)` / `for (T& x : range)` 支持定长数组、`T[]` Slice、`string_view`、`string`；`auto`/`auto&` 从元素类型推断；range 表达式只求值一次；`break`/`continue`、按引用写穿、按值迭代 owning string 的逐轮清理均已覆盖。③ 新增 AST `IfStmtAST::init`、`RangeForStmtAST`；parser/sema/codegen/模板实例化/lambda 捕获扫描全链路接入；`case 1 ... 3` 与 `defer {}` 仍挂账。全量 **2202/2202** 通过，`examples/all_features.cdd` 新增 if-init/range-for 检查。语法与语义规范已同步。

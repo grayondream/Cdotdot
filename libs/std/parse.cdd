@@ -1,7 +1,9 @@
-// ===== std.parse — string <-> number conversion =====
+// ===== std.parse — String <-> number conversion =====
 // Import with `import std.parse;` and use `std::parse_i32(...)` etc.
 // All parsers are explicit: out-parameters + bool success, no exceptions.
 module std.parse;
+
+import std.string;
 
 export namespace std {
 
@@ -22,34 +24,34 @@ int32 digit_value(int32 c) {
 
 // Parse signed 64-bit integer in [2, 36]. Leading/trailing whitespace is
 // accepted; empty/out-of-range digits return false.
-bool parse_i64(string_view s, int32 base, int64* out) {
+bool parse_i64(StringView s, int32 base, int64* out) {
     if (base < 2 || base > 36) {
         return false;
     }
     usize i = 0;
-    while (i < s.len() && is_space_char((int32)s.char_at(i))) {
+    while (i < s.len && is_space_char((int32)s.char_at(i))) {
         i = i + 1;
     }
     bool neg = false;
-    if (i < s.len() && (s.char_at(i) == '-' || s.char_at(i) == '+')) {
+    if (i < s.len && (s.char_at(i) == '-' || s.char_at(i) == '+')) {
         neg = s.char_at(i) == '-';
         i = i + 1;
     }
     // Optional 0x/0b/0o prefix when it matches the requested base.
-    if (base == 16 && i + 1 < s.len() && s.char_at(i) == '0' &&
+    if (base == 16 && i + 1 < s.len && s.char_at(i) == '0' &&
         (s.char_at(i + 1) == 'x' || s.char_at(i + 1) == 'X')) {
         i = i + 2;
-    } else if (base == 2 && i + 1 < s.len() && s.char_at(i) == '0' &&
+    } else if (base == 2 && i + 1 < s.len && s.char_at(i) == '0' &&
                (s.char_at(i + 1) == 'b' || s.char_at(i + 1) == 'B')) {
         i = i + 2;
-    } else if (base == 8 && i + 1 < s.len() && s.char_at(i) == '0' &&
+    } else if (base == 8 && i + 1 < s.len && s.char_at(i) == '0' &&
                (s.char_at(i + 1) == 'o' || s.char_at(i + 1) == 'O')) {
         i = i + 2;
     }
     uint64 limit = neg ? 9223372036854775808ul : 9223372036854775807ul;
     uint64 value = 0;
     bool any = false;
-    while (i < s.len()) {
+    while (i < s.len) {
         int32 c = (int32)s.char_at(i);
         if (is_space_char(c)) {
             i = i + 1;
@@ -76,29 +78,29 @@ bool parse_i64(string_view s, int32 base, int64* out) {
     return true;
 }
 
-bool parse_u64(string_view s, int32 base, uint64* out) {
+bool parse_u64(StringView s, int32 base, uint64* out) {
     if (base < 2 || base > 36) {
         return false;
     }
     usize i = 0;
-    while (i < s.len() && is_space_char((int32)s.char_at(i))) {
+    while (i < s.len && is_space_char((int32)s.char_at(i))) {
         i = i + 1;
     }
     // Optional 0x/0b/0o prefix when it matches the requested base.
-    if (base == 16 && i + 1 < s.len() && s.char_at(i) == '0' &&
+    if (base == 16 && i + 1 < s.len && s.char_at(i) == '0' &&
         (s.char_at(i + 1) == 'x' || s.char_at(i + 1) == 'X')) {
         i = i + 2;
-    } else if (base == 2 && i + 1 < s.len() && s.char_at(i) == '0' &&
+    } else if (base == 2 && i + 1 < s.len && s.char_at(i) == '0' &&
                (s.char_at(i + 1) == 'b' || s.char_at(i + 1) == 'B')) {
         i = i + 2;
-    } else if (base == 8 && i + 1 < s.len() && s.char_at(i) == '0' &&
+    } else if (base == 8 && i + 1 < s.len && s.char_at(i) == '0' &&
                (s.char_at(i + 1) == 'o' || s.char_at(i + 1) == 'O')) {
         i = i + 2;
     }
     uint64 limit = 18446744073709551615ul;
     uint64 value = 0;
     bool any = false;
-    while (i < s.len()) {
+    while (i < s.len) {
         int32 c = (int32)s.char_at(i);
         if (is_space_char(c)) {
             i = i + 1;
@@ -125,7 +127,7 @@ bool parse_u64(string_view s, int32 base, uint64* out) {
     return true;
 }
 
-bool parse_i32(string_view s, int32* out) {
+bool parse_i32(StringView s, int32* out) {
     int64 v = 0;
     if (!parse_i64(s, 10, &v)) {
         return false;
@@ -139,7 +141,7 @@ bool parse_i32(string_view s, int32* out) {
     return true;
 }
 
-bool parse_bool(string_view s) {
+bool parse_bool(StringView s) {
     if (s == "true" || s == "1") {
         return true;
     }
@@ -147,27 +149,27 @@ bool parse_bool(string_view s) {
 }
 
 // Decimal float parser (sign, digits, '.', digits, optional e/E exponent).
-bool parse_float64(string_view s, float64* out) {
+bool parse_float64(StringView s, float64* out) {
     usize i = 0;
-    while (i < s.len() && is_space_char((int32)s.char_at(i))) {
+    while (i < s.len && is_space_char((int32)s.char_at(i))) {
         i = i + 1;
     }
     bool neg = false;
-    if (i < s.len() && (s.char_at(i) == '-' || s.char_at(i) == '+')) {
+    if (i < s.len && (s.char_at(i) == '-' || s.char_at(i) == '+')) {
         neg = s.char_at(i) == '-';
         i = i + 1;
     }
     float64 value = 0.0;
     bool any = false;
-    while (i < s.len() && is_digit_char((int32)s.char_at(i))) {
+    while (i < s.len && is_digit_char((int32)s.char_at(i))) {
         value = value * 10.0 + (float64)((int32)s.char_at(i) - '0');
         any = true;
         i = i + 1;
     }
-    if (i < s.len() && s.char_at(i) == '.') {
+    if (i < s.len && s.char_at(i) == '.') {
         i = i + 1;
         float64 scale = 0.1;
-        while (i < s.len() && is_digit_char((int32)s.char_at(i))) {
+        while (i < s.len && is_digit_char((int32)s.char_at(i))) {
             value = value + (float64)((int32)s.char_at(i) - '0') * scale;
             scale = scale * 0.1;
             any = true;
@@ -177,16 +179,16 @@ bool parse_float64(string_view s, float64* out) {
     if (!any) {
         return false;
     }
-    if (i < s.len() && (s.char_at(i) == 'e' || s.char_at(i) == 'E')) {
+    if (i < s.len && (s.char_at(i) == 'e' || s.char_at(i) == 'E')) {
         i = i + 1;
         bool expNeg = false;
-        if (i < s.len() && (s.char_at(i) == '-' || s.char_at(i) == '+')) {
+        if (i < s.len && (s.char_at(i) == '-' || s.char_at(i) == '+')) {
             expNeg = s.char_at(i) == '-';
             i = i + 1;
         }
         int32 exp = 0;
         bool expAny = false;
-        while (i < s.len() && is_digit_char((int32)s.char_at(i))) {
+        while (i < s.len && is_digit_char((int32)s.char_at(i))) {
             // Saturate before overflow; huge positive exponents are out of
             // float64 range, huge negative ones underflow to 0.
             if (exp <= 400) {
@@ -205,10 +207,10 @@ bool parse_float64(string_view s, float64* out) {
             k = k + 1;
         }
     }
-    while (i < s.len() && is_space_char((int32)s.char_at(i))) {
+    while (i < s.len && is_space_char((int32)s.char_at(i))) {
         i = i + 1;
     }
-    if (i != s.len()) {
+    if (i != s.len) {
         return false;
     }
     if (neg) {
@@ -220,9 +222,9 @@ bool parse_float64(string_view s, float64* out) {
     return true;
 }
 
-// Render an integer in [2, 36] into a fresh string.
-string to_string_i64(int64 value, int32 base) {
-    string out = string.new("");
+// Render an integer in [2, 36] into a fresh String.
+String to_string_i64(int64 value, int32 base) {
+    String out = String::new("");
     if (base < 2 || base > 36) {
         return out;
     }
@@ -251,8 +253,8 @@ string to_string_i64(int64 value, int32 base) {
     return out;
 }
 
-string to_string_u64(uint64 value, int32 base) {
-    string out = string.new("");
+String to_string_u64(uint64 value, int32 base) {
+    String out = String::new("");
     if (base < 2 || base > 36) {
         return out;
     }
@@ -276,20 +278,20 @@ string to_string_u64(uint64 value, int32 base) {
     return out;
 }
 
-string to_string_i32(int32 value, int32 base) {
+String to_string_i32(int32 value, int32 base) {
     return to_string_i64((int64)value, base);
 }
 
-string to_string_float64(float64 value) {
+String to_string_float64(float64 value) {
     // Compact fixed form; scientific notation is intentionally not produced.
-    string out = string.new("");
+    String out = String::new("");
     if (value < 0.0) {
         out.push('-');
         value = -value;
     }
     uint64 whole = (uint64)value;
-    string w = to_string_u64(whole, 10);
-    out.append(w);
+    String w = to_string_u64(whole, 10);
+    out.append(w.view());
     w.destroy();
     float64 frac = value - (float64)whole;
     if (frac > 0.0) {
@@ -304,6 +306,23 @@ string to_string_float64(float64 value) {
         }
     }
     return out;
+}
+
+// const char* convenience overloads (literal-friendly).
+bool parse_i64(const char* s, int32 base, int64* out) {
+    return parse_i64(sv(s), base, out);
+}
+bool parse_u64(const char* s, int32 base, uint64* out) {
+    return parse_u64(sv(s), base, out);
+}
+bool parse_i32(const char* s, int32* out) {
+    return parse_i32(sv(s), out);
+}
+bool parse_bool(const char* s) {
+    return parse_bool(sv(s));
+}
+bool parse_float64(const char* s, float64* out) {
+    return parse_float64(sv(s), out);
 }
 
 } // namespace std

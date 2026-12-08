@@ -23,6 +23,8 @@
 
 #include <spdlog/spdlog.h>
 
+#include "TestHarness.h"
+
 namespace {
 
 class StdSystemTest : public ::testing::Test {
@@ -94,24 +96,25 @@ static int runWithImports(const std::string& source, const std::string& filename
 } // namespace
 
 TEST_F(StdSystemTest, FileReadWriteAppendRemove) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.fs;
+        import std.string;
         int32 main() {
-            string_view path = "/tmp/cdd_std_fs_e2e.txt";
+            StringView path = sv("/tmp/cdd_std_fs_e2e.txt");
             std::remove_file(path);
             if (!std::write_file(path, "hello")) return 1;
             if (!std::exists(path) || !std::is_file(path)) return 2;
             if (std::file_size(path) != 5) return 3;
-            string s = std::read_file(path);
-            string_view sv = s;
-            if (sv != "hello") return 4;
+            String s = std::read_file(path);
+            StringView vs = s.view();
+            if (vs != sv("hello")) return 4;
             s.destroy();
             if (!std::append_file(path, " world")) return 5;
             s = std::read_file(path);
-            string_view sv2 = s;
-            if (sv2 != "hello world") return 6;
+            StringView vs2 = s.view();
+            if (vs2 != sv("hello world")) return 6;
             s.destroy();
-            string_view other = "/tmp/cdd_std_fs_e2e_renamed.txt";
+            StringView other = sv("/tmp/cdd_std_fs_e2e_renamed.txt");
             std::remove_file(other);
             if (!std::rename_path(path, other)) return 7;
             if (std::exists(path) || !std::exists(other)) return 8;
@@ -123,7 +126,7 @@ TEST_F(StdSystemTest, FileReadWriteAppendRemove) {
 }
 
 TEST_F(StdSystemTest, ReadLineZeroCapacityDoesNotWrite) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.io;
         int32 main() {
             char buf[1];
@@ -137,27 +140,28 @@ TEST_F(StdSystemTest, ReadLineZeroCapacityDoesNotWrite) {
 }
 
 TEST_F(StdSystemTest, TimeOsAndTesting) {
-    EXPECT_EQ(runWithImports(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.time;
         import std.os;
         import std.testing;
         import std.fs;
+        import std.string;
         int32 main() {
             if (std::unix_seconds() <= 0) return 1;
             if (std::unix_millis() <= 0) return 2;
             if (std::pid() <= 0) return 3;
             if (!std::env_set("CDD_STD_E2E_VAR", "abc123")) return 5;
-            string v = std::env_get("CDD_STD_E2E_VAR");
-            string_view vv = v;
-            if (vv != "abc123") { v.destroy(); return 6; }
+            String v = std::env_get("CDD_STD_E2E_VAR");
+            StringView vv = v.view();
+            if (vv != sv("abc123")) { v.destroy(); return 6; }
             v.destroy();
             if (!std::env_unset("CDD_STD_E2E_VAR")) return 7;
             std::sleep_ms(1);
             std::expect(true, "expect true");
             std::expect_eq_i64(42, 42, "eq");
             std::expect_eq_str("abc", "abc", "str eq");
-            string cwd = std::current_dir();
-            if (cwd.len() == 0) { cwd.destroy(); return 4; }
+            String cwd = std::current_dir();
+            if (cwd.len == 0) { cwd.destroy(); return 4; }
             cwd.destroy();
             return 0;
         }
