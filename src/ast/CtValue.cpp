@@ -496,11 +496,6 @@ CtValue ctDefaultValue(Type* t) {
             v.type = CtValue::DOUBLE;
             return v;
         }
-        case TypeKind::Str: {
-            CtValue v;
-            v.type = CtValue::STR;
-            return v;
-        }
         case TypeKind::Enum: {
             unsigned bits = 32;
             bool uns = false, b = false;

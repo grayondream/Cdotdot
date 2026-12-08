@@ -2126,3 +2126,13 @@
 - 测试收口：删除 `test_string_ownership.cpp` 与所有“自动拷贝/自动清理/字符串切片”用例；保留/迁移为 `test_std_string_manual.cpp` + 格式测试 + 库 API 测试。
 - 修复删除过程中 range-for 丢失 body 的回归（`StdStringManualTest` 暴露）。
 - 验证：全量 **2147/2147**；all_features `ALL FEATURES OK`。
+
+## 2026-12-08 Task 10: 字面量 const char* + 删除内建 string_view
+
+- `"..."` 普通字面量类型改为 `const char*`，codegen 返回静态 NUL 结尾 C 字符串指针；u8/u16/u32 前缀数组不变。
+- 删除 `TypeKind::Str`/`StrType`/`getStrType`、parser `string_view` 特判、str 内建方法/find/rfind/sub/range-for/切片/转换/str_from_c/内建 split 及对应 codegen/CT/print/mangle/typeutils。
+- 反射 `name_of`/`FieldInfo.name`/`Attribute.name` 改为 `const char*`；codegen 反射输出 C 字符串常量。
+- `std.mem::backend_name` 改为 `const char*`；`std.hash` 字符串视图函数改为 `hash_string_bytes(const char*, usize)`，避免 CT 模块加载耦合。
+- 迁移/删除依赖内建 string_view 的测试；新增 `tests/e2e/test_string_literal.cpp`（字面量类型、无隐式 view、range-for/切片拒绝、const char* 打印）。
+- 修复 CT 容器回归：`evaluateConstexpr` 的 MethodCall 分支保留 container 委派（此前删除 Str 块误删）。
+- 验证：全量 **2111/2111**；all_features `ALL FEATURES OK`。

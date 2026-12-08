@@ -1,0 +1,91 @@
+// Plain string literals are const char*; library views require sv(...).
+
+#include <gtest/gtest.h>
+
+#include "TestHarness.h"
+
+#include <spdlog/spdlog.h>
+
+namespace {
+
+class StringLiteralE2E : public ::testing::Test {
+protected:
+    void SetUp() override {
+        spdlog::set_level(spdlog::level::off);
+        static bool init = false;
+        if (!init) {
+            llvm::InitializeAllTargetInfos();
+            llvm::InitializeAllTargets();
+            llvm::InitializeAllTargetMCs();
+            llvm::InitializeAllAsmParsers();
+            llvm::InitializeAllAsmPrinters();
+            init = true;
+        }
+    }
+};
+
+} // namespace
+
+TEST_F(StringLiteralE2E, LiteralIsConstCharPointer) {
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
+        int32 main() {
+            const char* p = "abc";
+            if (p[0] != 'a') { return 1; }
+            if (p[3] != 0) { return 2; }
+            return 0;
+        }
+    )", "lit1.cdd"), 0);
+}
+
+TEST_F(StringLiteralE2E, NoImplicitLiteralToLibraryView) {
+    auto result = cdd_test::analyzeSourceWithImports(R"(
+        import std.string;
+        int32 main() { StringView v = "abc"; return 0; }
+    )", "lit_bad1.cdd");
+    EXPECT_TRUE(result.hasErrors);
+}
+
+TEST_F(StringLiteralE2E, LibraryViewFromLiteral) {
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
+        import std.string;
+        int32 main() {
+            StringView v = sv("abc");
+            if (v.len != 3) { return 1; }
+            return 0;
+        }
+    )", "lit2.cdd"), 0);
+}
+
+TEST_F(StringLiteralE2E, RangeForOnLibraryStructRejected) {
+    auto result = cdd_test::analyzeSourceWithImports(R"(
+        import std.string;
+        int32 main() {
+            StringView v = sv("abc");
+            for (char c : v) { }
+            return 0;
+        }
+    )", "lit_bad2.cdd");
+    EXPECT_TRUE(result.hasErrors);
+}
+
+TEST_F(StringLiteralE2E, SliceSyntaxOnLibraryStructRejected) {
+    auto result = cdd_test::analyzeSourceWithImports(R"(
+        import std.string;
+        int32 main() {
+            StringView v = sv("abc");
+            StringView t = v[0:1];
+            return 0;
+        }
+    )", "lit_bad3.cdd");
+    EXPECT_TRUE(result.hasErrors);
+}
+
+TEST_F(StringLiteralE2E, PrintConstCharPointer) {
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
+        int32 main() {
+            println("{}", "lit");
+            print("{}x", "ab");
+            return 0;
+        }
+    )", "lit4.cdd"), 0);
+}

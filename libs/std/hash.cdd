@@ -4,8 +4,6 @@
 // std.hashmap::HashMap keys. They are not cryptographic.
 module std.hash;
 
-import std.string;
-
 export namespace std {
 
 // FNV-1a 64-bit over arbitrary bytes.
@@ -22,13 +20,13 @@ uint64 hash_bytes(void* data, usize len) {
     return h;
 }
 
-// FNV-1a over a StringView; not NUL-terminated-dependent.
-uint64 hash_string_view(StringView s) {
+// FNV-1a over arbitrary bytes; not NUL-terminated-dependent.
+uint64 hash_string_bytes(const char* data, usize len) {
     uint64 h = 14695981039346656037ul;
     uint64 prime = 1099511628211ul;
     usize i = 0;
-    while (i < s.len) {
-        h = h ^ (uint64)(uint8)s.char_at(i);
+    while (i < len) {
+        h = h ^ (uint64)(uint8)data[i];
         h = h * prime;
         i = i + 1;
     }
@@ -72,9 +70,7 @@ usize hash_key_u64(uint64 x) {
     return (usize)hash_u64(x);
 }
 
-usize hash_key_string_view(StringView s) {
-    return (usize)hash_string_view(s);
-}
+
 
 bool equal_i32(int32 a, int32 b) {
     return a == b;
@@ -88,29 +84,6 @@ bool equal_u64(uint64 a, uint64 b) {
     return a == b;
 }
 
-bool equal_string_view(StringView a, StringView b) {
-    return a == b;
-}
 
-// Transitional builtin string_view APIs used by constexpr containers.
-// They keep the original direct bodies (no library StringView) so the CT
-// evaluator can execute them. Function-pointer contexts need single names.
-uint64 hash_string(string_view s) {
-    uint64 h = 14695981039346656037ul;
-    uint64 prime = 1099511628211ul;
-    usize i = 0;
-    while (i < s.len) {
-        h = h ^ (uint64)(uint8)s.char_at(i);
-        h = h * prime;
-        i = i + 1;
-    }
-    return h;
-}
-usize hash_key_string(string_view s) {
-    return (usize)hash_string(s);
-}
-bool equal_string(string_view a, string_view b) {
-    return a == b;
-}
 
 } // namespace std

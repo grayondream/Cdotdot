@@ -179,7 +179,7 @@ TEST_F(StdTextTest, HashBytesMatchesStringForUtf8) {
         import std.string;
         int32 main() {
             StringView s = sv("é");
-            uint64 a = std::hash_string_view(s);
+            uint64 a = std::hash_string_bytes(s.data, s.len);
             uint64 b = std::hash_bytes((void*)s.data, s.len);
             return a == b ? 0 : 1;
         }
@@ -215,10 +215,10 @@ TEST_F(StdTextTest, HashStability) {
         import std.hash;
         import std.string;
         int32 main() {
-            uint64 a = std::hash_string_view(sv("hello"));
-            uint64 b = std::hash_string_view(sv("hello"));
+            uint64 a = std::hash_string_bytes("hello", 5);
+            uint64 b = std::hash_string_bytes("hello", 5);
             if (a != b || a == 0) return 1;
-            if (std::hash_string_view(sv("world")) == a) return 2;
+            if (std::hash_string_bytes("world", 5) == a) return 2;
             if (std::hash_u64(0) == std::hash_u64(1)) return 3;
             uint64 c = std::hash_combine(1, 2);
             uint64 d = std::hash_combine(1, 3);

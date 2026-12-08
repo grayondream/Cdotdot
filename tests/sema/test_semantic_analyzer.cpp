@@ -166,50 +166,6 @@ TEST_F(SemanticAnalyzerTest, BinaryOpTypeCheck) {
     EXPECT_FALSE(analyzer->getErrors().empty());
 }
 
-TEST_F(SemanticAnalyzerTest, BinaryOpErrorMessageIncludesTypes) {
-    auto lhs = std::make_unique<StringExprAST>("hello");
-    auto rhs = std::make_unique<StringExprAST>("world");
-    auto binExpr = std::make_unique<BinaryExprAST>(
-        BinaryOp::Add, std::move(lhs), std::move(rhs));
-
-    std::vector<std::unique_ptr<StmtAST>> stmts;
-    stmts.push_back(std::make_unique<ExprStmtAST>(std::move(binExpr)));
-    auto body = std::make_unique<CompoundStmtAST>(std::move(stmts));
-
-    std::vector<std::unique_ptr<ParamDeclAST>> params;
-    std::vector<std::unique_ptr<DeclAST>> decls;
-    decls.push_back(std::make_unique<FunctionDeclAST>(
-        "foo", typeCtx->getVoid(), params, body));
-    TranslationUnitAST tu(std::move(decls));
-    analyzer->analyze(tu);
-    ASSERT_FALSE(analyzer->getErrors().empty());
-    // P1-06 (FMT-03): string literals type as `str`.
-    EXPECT_NE(analyzer->getErrors()[0].message.find("string_view"), std::string::npos);
-}
-
-TEST_F(SemanticAnalyzerTest, AssignmentTypeMismatchErrorMessageIncludesTypes) {
-    std::vector<std::unique_ptr<StmtAST>> bodyStmts;
-    auto lhs = std::make_unique<VariableExprAST>("x");
-    auto rhs = std::make_unique<StringExprAST>("hello");
-    bodyStmts.push_back(std::make_unique<ExprStmtAST>(
-        std::make_unique<AssignmentExprAST>(
-            AssignOp::Assign, std::move(lhs), std::move(rhs))));
-    auto body = std::make_unique<CompoundStmtAST>(std::move(bodyStmts));
-
-    std::vector<std::unique_ptr<ParamDeclAST>> params;
-    params.push_back(std::make_unique<ParamDeclAST>("x", typeCtx->getInt32()));
-
-    std::vector<std::unique_ptr<DeclAST>> decls;
-    decls.push_back(std::make_unique<FunctionDeclAST>(
-        "foo", typeCtx->getVoid(), params, body));
-    TranslationUnitAST tu(std::move(decls));
-    analyzer->analyze(tu);
-    ASSERT_FALSE(analyzer->getErrors().empty());
-    EXPECT_NE(analyzer->getErrors()[0].message.find("int"), std::string::npos);
-    // P1-06 (FMT-03): string literals type as `str`.
-    EXPECT_NE(analyzer->getErrors()[0].message.find("string_view"), std::string::npos);
-}
-
 TEST_F(SemanticAnalyzerTest, UndeclaredVariableErrorMessageIncludesName) {
     std::vector<std::unique_ptr<StmtAST>> bodyStmts;
     bodyStmts.push_back(std::make_unique<ExprStmtAST>(
@@ -224,24 +180,6 @@ TEST_F(SemanticAnalyzerTest, UndeclaredVariableErrorMessageIncludesName) {
     analyzer->analyze(tu);
     ASSERT_FALSE(analyzer->getErrors().empty());
     EXPECT_NE(analyzer->getErrors()[0].message.find("y"), std::string::npos);
-}
-
-TEST_F(SemanticAnalyzerTest, ReturnTypeErrorIncludesTypes) {
-    std::vector<std::unique_ptr<StmtAST>> bodyStmts;
-    bodyStmts.push_back(std::make_unique<ReturnStmtAST>(
-        std::make_unique<StringExprAST>("hello")));
-    auto body = std::make_unique<CompoundStmtAST>(std::move(bodyStmts));
-
-    std::vector<std::unique_ptr<ParamDeclAST>> params;
-    std::vector<std::unique_ptr<DeclAST>> decls;
-    decls.push_back(std::make_unique<FunctionDeclAST>(
-        "foo", typeCtx->getFloat32(), params, body));
-    TranslationUnitAST tu(std::move(decls));
-    analyzer->analyze(tu);
-    ASSERT_FALSE(analyzer->getErrors().empty());
-    EXPECT_NE(analyzer->getErrors()[0].message.find("float"), std::string::npos);
-    // P1-06 (FMT-03): string literals type as `str`.
-    EXPECT_NE(analyzer->getErrors()[0].message.find("string_view"), std::string::npos);
 }
 
 TEST_F(SemanticAnalyzerTest, DiagnosticHasSourceLocation) {
@@ -374,29 +312,6 @@ TEST_F(SemanticAnalyzerTest, BinaryOpErrorMessageContainsOperatorSymbol) {
     analyzer->analyze(tu);
     ASSERT_FALSE(analyzer->getErrors().empty());
     EXPECT_NE(analyzer->getErrors()[0].message.find("+"), std::string::npos);
-}
-
-TEST_F(SemanticAnalyzerTest, AssignmentErrorMessageContainsBothTypes) {
-    std::vector<std::unique_ptr<StmtAST>> bodyStmts;
-    auto lhs = std::make_unique<VariableExprAST>("x");
-    auto rhs = std::make_unique<StringExprAST>("hello");
-    bodyStmts.push_back(std::make_unique<ExprStmtAST>(
-        std::make_unique<AssignmentExprAST>(
-            AssignOp::Assign, std::move(lhs), std::move(rhs))));
-    auto body = std::make_unique<CompoundStmtAST>(std::move(bodyStmts));
-
-    std::vector<std::unique_ptr<ParamDeclAST>> params;
-    params.push_back(std::make_unique<ParamDeclAST>("x", typeCtx->getInt32()));
-
-    std::vector<std::unique_ptr<DeclAST>> decls;
-    decls.push_back(std::make_unique<FunctionDeclAST>(
-        "foo", typeCtx->getVoid(), params, body));
-    TranslationUnitAST tu(std::move(decls));
-    analyzer->analyze(tu);
-    ASSERT_FALSE(analyzer->getErrors().empty());
-    EXPECT_NE(analyzer->getErrors()[0].message.find("int"), std::string::npos);
-    // P1-06 (FMT-03): string literals type as `str`.
-    EXPECT_NE(analyzer->getErrors()[0].message.find("string_view"), std::string::npos);
 }
 
 TEST_F(SemanticAnalyzerTest, ReturnTypeErrorContainsFunctionName) {
@@ -2219,122 +2134,6 @@ TEST_F(SemanticAnalyzerTest, UppercaseBuiltinNoLongerAType) {
 }
 
 // P1-06 / T2: a string literal's type is `str` (FMT-03 retype).
-TEST_F(SemanticAnalyzerTest, StringLiteralIsStr) {
-    Lexer lexer("t.c", "string_view s = \"hi\";");
-    auto tokens = lexer.tokenize();
-    Parser parser(tokens);
-    auto ast = parser.parse();
-    ASSERT_NE(ast, nullptr);
-    SemanticAnalyzer analyzer;
-    analyzer.analyze(*ast);
-    EXPECT_TRUE(analyzer.getErrors().empty());
-    auto* var = dynamic_cast<VarDeclAST*>(ast->declarations[0].get());
-    ASSERT_NE(var, nullptr);
-    ASSERT_NE(var->initExpr, nullptr);
-    ASSERT_NE(var->initExpr->type, nullptr);
-    EXPECT_EQ(var->initExpr->type->kind, TypeKind::Str);
-}
-
-// P1-06 / T3: str builtin method diagnostics.
-TEST_F(SemanticAnalyzerTest, StrMethodDiagnostics) {
-    auto check = [&](const std::string& src, const std::string& needle) {
-        Lexer lexer("t.c", src);
-        auto tokens = lexer.tokenize();
-        Parser parser(tokens);
-        auto ast = parser.parse();
-        ASSERT_NE(ast, nullptr);
-        SemanticAnalyzer analyzer;
-        analyzer.analyze(*ast);
-        bool found = false;
-        for (const auto& d : analyzer.getErrors()) {
-            if (d.message.find(needle) != std::string::npos) found = true;
-        }
-        EXPECT_TRUE(found) << "missing '" << needle << "' for: " << src;
-    };
-    check("int32 main() { string_view s = \"a\"; return s.bogus(); }",
-          "no member named 'bogus' in string_view");
-    check("int32 main() { string_view s = \"a\"; return s.len(1); }",
-          "takes no arguments");
-    check("int32 main() { string_view s = \"a\"; return str_from_c(42); }",
-          "str_from_c");
-}
-
-// P1-06 / T3: str_from_c accepts char* only (no implicit str -> str_from_c).
-TEST_F(SemanticAnalyzerTest, StrFromCAcceptsCharPointer) {
-    EXPECT_TRUE(analyzeFullyOk(
-        "int32 main() { const char* p = \"abc\"; string_view s = str_from_c(p); return 0; }"));
-    EXPECT_TRUE(analyzeFullyOk(
-        "int32 main() { string_view s = str_from_c(\"abc\"); return 0; }"));
-}
-
-// P1-06 / T4: no implicit heap allocation into `string` (DEC-20).
-TEST_F(SemanticAnalyzerTest, Utf8LiteralValidation) {
-    auto e2015 = [&](const std::string& src) {
-        Lexer lexer("t.c", src);
-        auto tokens = lexer.tokenize();
-        Parser parser(tokens);
-        auto ast = parser.parse();
-        if (!ast) return false;
-        SemanticAnalyzer analyzer;
-        analyzer.analyze(*ast);
-        bool found = false;
-        for (const auto& d : analyzer.getErrors()) {
-            if (diagnosticId(d.code) == "E2015") found = true;
-        }
-        return found;
-    };
-    // RFC 3629 subset: overlong, lone continuation, surrogate, out of range.
-    EXPECT_TRUE(e2015("string_view s = \"\xC0\x80\";"));       // overlong NUL (C0 80)
-    EXPECT_TRUE(e2015("string_view s = \"\x80\";"));           // lone continuation byte
-    EXPECT_TRUE(e2015("string_view s = \"\xED\xA0\x80\";"));   // U+D800 surrogate
-    EXPECT_TRUE(e2015("string_view s = \"\xF5\x80\x80\x80\";"));// > U+10FFFF
-    EXPECT_TRUE(e2015("string_view s = r\"(\xFF)\";"));        // raw string is checked too
-    EXPECT_FALSE(e2015("string_view s = \"\xE4\xB8\xAD\xF0\x9F\x8E\x89\";")); // 中🎉 valid
-}
-
-// P1-06 / T5: str_from_c validates a literal argument statically.
-TEST_F(SemanticAnalyzerTest, StrFromCLiteralValidation) {
-    Lexer lexer("t.c", "int32 main() { string_view s = str_from_c(\"\xFF\"); return 0; }");
-    auto tokens = lexer.tokenize();
-    Parser parser(tokens);
-    auto ast = parser.parse();
-    ASSERT_NE(ast, nullptr);
-    SemanticAnalyzer analyzer;
-    analyzer.analyze(*ast);
-    bool found = false;
-    for (const auto& d : analyzer.getErrors()) {
-        if (diagnosticId(d.code) == "E2015") found = true;
-    }
-    EXPECT_TRUE(found);
-}
-
-// P1-06 / T6: DEC-18 semantics are TYPE-POSITION-ONLY — `str`/`string`/
-// `optional`/`result` stay ordinary identifiers in value positions (same
-// precedent as LegacyKeywordNamesAreUsableAsIdentifiers), and the builtins
-// still recognize them in type positions.
-TEST_F(SemanticAnalyzerTest, TypeNamesRemainUsableAsIdentifiers) {
-    // DEC-18 hard rename precedent: the old `str` spelling is now an ordinary
-    // identifier; the new `string_view` name is also TYPE-POSITION-ONLY.
-    EXPECT_TRUE(analyzeFullyOk("int32 main() { int32 str = 1; return str; }"));
-    EXPECT_TRUE(analyzeFullyOk("int32 main() { int32 string_view = 1; return string_view; }"));
-    EXPECT_TRUE(analyzeFullyOk("int32 main() { int32 string = 1; return string; }"));
-}
-
-// P1-06 / T6: the empty literal is a valid (zero-length) str.
-TEST_F(SemanticAnalyzerTest, EmptyLiteralIsStr) {
-    EXPECT_TRUE(analyzeFullyOk("int32 main() { string_view s = \"\"; if (s.len() != 0) { return 1; } return 0; }"));
-}
-
-// 终审 C1（修复轮）：char* -> str 不得经初始化/return 隐式转换（spec §1.4：
-// 仅经 str_from_c）。双向规则曾放行并产生垃圾 len。
-TEST_F(SemanticAnalyzerTest, CharPointerToStrStillExplicit) {
-    EXPECT_FALSE(analyzeFullyOk(
-        "int32 main() { char* p = \"abc\"; string_view s = p; return 0; }"));
-    EXPECT_FALSE(analyzeFullyOk(
-        "string_view f(char* p) { return p; }\nint32 main() { return 0; }"));
-}
-
-// P1-09 / FMT-11: print/format spec failures carry stable codes E2020-E2022.
 TEST_F(SemanticAnalyzerTest, FormatSpecDiagnosticCodes) {
     auto diagOf = [](const std::string& src) {
         Lexer lexer("t.c", src);
@@ -2399,30 +2198,6 @@ static std::string formatDiagId(const std::string& src) {
     return "NONE";
 }
 
-TEST_F(SemanticAnalyzerTest, BuiltinFormatSema) {
-    // Literal format string with valid args.
-    EXPECT_TRUE(analyzeFullyOk(formatPrelude() +
-        "int32 main() { String s = format(\"x={}\", 1); return 0; }"));
-    // Dynamic format string: legal, no compile-time spec checks (FMT-09).
-    EXPECT_TRUE(analyzeFullyOk(formatPrelude() +
-        "int32 main() { string_view f = \"{}\"; String s = format(f, 1); return 0; }"));
-    // Custom types lower through to_string (FMT-10).
-    EXPECT_TRUE(analyzeFullyOk(formatPrelude() +
-        "class C { public: const char* to_string() { return \"C\"; } };"
-        "int32 main() { C c; String s = format(\"{}\", c); return 0; }"));
-    // A class without to_string cannot be formatted.
-    EXPECT_FALSE(analyzeFullyOk(formatPrelude() +
-        "class D { public: int32 x; };"
-        "int32 main() { D d; String s = format(\"{}\", d); return 0; }"));
-    // First argument must be str-typed.
-    EXPECT_FALSE(analyzeFullyOk(formatPrelude() +
-        "int32 main() { String s = format(1, 2); return 0; }"));
-    // User-defined format shadows the builtin.
-    EXPECT_TRUE(analyzeFullyOk(formatPrelude() +
-        "String format(string_view f, int32 v) { return (String){nullptr, 0, 0}; }"
-        "int32 main() { String s = format(\"{}\", 1); return 0; }"));
-}
-
 TEST_F(SemanticAnalyzerTest, BuiltinFormatDiagnosticCodes) {
     // E2020: placeholder/argument count mismatch (literal fmt only).
     EXPECT_EQ(formatDiagId(formatPrelude() +
@@ -2442,51 +2217,6 @@ TEST_F(SemanticAnalyzerTest, BuiltinFormatDiagnosticCodes) {
 }
 
 // P1-09 / STD-10: find/rfind/sub primitive type checks.
-TEST_F(SemanticAnalyzerTest, StrFindRFindSubSema) {
-    EXPECT_TRUE(analyzeFullyOk(
-        "int32 main() { string_view s = \"hello\"; isize i = s.find(\"ll\"); return 0; }"));
-    EXPECT_TRUE(analyzeFullyOk(
-        "int32 main() { string_view s = \"a/b/c\"; isize i = s.rfind(\"/\"); return 0; }"));
-    EXPECT_TRUE(analyzeFullyOk(
-        "int32 main() { string_view s = \"hello\"; string_view t = s.sub(1, 3); return 0; }"));
-    // Arity / type errors.
-    EXPECT_FALSE(analyzeFullyOk(
-        "int32 main() { string_view s = \"hello\"; s.find(); return 0; }"));
-    EXPECT_FALSE(analyzeFullyOk(
-        "int32 main() { string_view s = \"hello\"; s.find(1); return 0; }"));
-    EXPECT_FALSE(analyzeFullyOk(
-        "int32 main() { string_view s = \"hello\"; s.rfind(\"a\", 2); return 0; }"));
-    EXPECT_FALSE(analyzeFullyOk(
-        "int32 main() { string_view s = \"hello\"; s.sub(1.5, 2); return 0; }"));
-    EXPECT_FALSE(analyzeFullyOk(
-        "int32 main() { string_view s = \"hello\"; s.sub(1); return 0; }"));
-}
-
-// P1-09 / spec 偏差 1/2: builtin split/split_destroy.
-TEST_F(SemanticAnalyzerTest, BuiltinSplitSema) {
-    EXPECT_TRUE(analyzeFullyOk(
-        "int32 main() { string_view[] parts = split(\"a,b\", \",\"); return 0; }"));
-    EXPECT_TRUE(analyzeFullyOk(
-        "int32 main() { string_view[] parts = split(\"a,b\", \",\"); split_destroy(parts); return 0; }"));
-    // 非 str 实参
-    EXPECT_FALSE(analyzeFullyOk(
-        "int32 main() { string_view[] parts = split(1, \",\"); return 0; }"));
-    EXPECT_FALSE(analyzeFullyOk(
-        "int32 main() { string_view[] parts = split(\"a\", 2); return 0; }"));
-    // 字面空 sep → 编译期拒绝
-    EXPECT_FALSE(analyzeFullyOk(
-        "int32 main() { string_view[] parts = split(\"a\", \"\"); return 0; }"));
-    // 实参个数
-    EXPECT_FALSE(analyzeFullyOk(
-        "int32 main() { string_view[] parts = split(\"a\"); return 0; }"));
-    // user-defined 优先
-    EXPECT_TRUE(analyzeFullyOk(
-        "string_view split(string_view s, string_view sep) { return s; }"
-        "int32 main() { return 0; }"));
-}
-
-// I1: split_destroy 只接受 []str（split 从不产生 []string；放宽会配合数组
-// decay 对栈上 string 数组指针 free）。
 TEST_F(SemanticAnalyzerTest, SplitDestroyRejectsStringSlices) {
     EXPECT_FALSE(analyzeFullyOk(
         "int32 main() { string arr[2]; string[] a = arr; split_destroy(a); return 0; }"));

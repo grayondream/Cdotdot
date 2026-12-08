@@ -165,9 +165,6 @@ public:
     // char_len_at: sequence width at byte i (0 on an invalid lead byte);
     // validate: true when [p, p+len) is valid UTF-8 (used at char* -> str
     // conversion points).
-    llvm::Function* getUtf8CharCountFn();
-    llvm::Function* getUtf8CharLenAtFn();
-    llvm::Function* getUtf8ValidateFn();
 
     // P1-09 (FMT-07): dynamic format() runtime scan. Walks the format string,
     // interleaving literal bytes with pre-rendered argument chunks
@@ -181,15 +178,12 @@ public:
     // P1-09 (STD-10): naive byte scan of needle in hay. Returns the match
     // index as i64, -1 when absent. An empty needle yields 0 (forward) or
     // hayLen (reverse).
-    llvm::Function* getStrFindFn(bool reverse);
 
     // P1-09 (STD-10): does sep match hay at byte offset `at`? (i1)
-    llvm::Function* getStrMatchAtFn();
 
     // P1-09 (STD-10): greedy non-overlapping split. Returns a malloc'd array
     // of str views ({i8*, i64} = 16 bytes each) and writes the part count to
     // *outCnt. Assumes seplen > 0 (checked at the call site).
-    llvm::Function* getSplitFn();
 
 private:
     std::unique_ptr<llvm::LLVMContext> context;
@@ -220,12 +214,6 @@ private:
     llvm::MDNode* restrictScopeForAddress(llvm::Value* addr) const;
 
     // P1-06: lazily synthesized UTF-8 helpers (single instance per module).
-    llvm::Function* utf8CharLenAtFn{nullptr};
-    llvm::Function* utf8CharCountFn{nullptr};
-    llvm::Function* utf8ValidateFn{nullptr};
     llvm::Function* formatDynFn{nullptr};
-    llvm::Function* strFindFn{nullptr};
     llvm::Function* strRFindFn{nullptr};
-    llvm::Function* strMatchAtFn{nullptr};
-    llvm::Function* splitFn{nullptr};
 };

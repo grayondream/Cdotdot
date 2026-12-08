@@ -322,8 +322,8 @@ TEST_F(SyntaxGapsE2E, CStringLiteralPrefixesAndRaw) {
         char16* a = u"hi";
         char32* b = U"hi";
         char32* c = L"hi";
-        string_view d = R"(raw)";
-        string_view e = R"tag(raw)tag";
+        const char* d = R"(raw)";
+        const char* e = R"tag(raw)tag";
         int32 main() {
             return (a[0] == 'h' && b[0] == 'h' && c[0] == 'h' &&
                     d[0] == 'r' && e[0] == 'r') ? 0 : 1;
@@ -417,10 +417,10 @@ TEST_F(SyntaxGapsE2E, ParenthesizedDeclarators) {
 
 TEST_F(SyntaxGapsE2E, GlobalStringViewLiteralDoesNotCrash) {
     EXPECT_EQ(runSyntaxSource(R"(
-        string_view gStringView = "abc";
+        const char* gStringView = "abc";
         int32 main() {
-            if (gStringView.len() != 3) return 1;
-            if (gStringView[0] != 'a') return 2;
+            if (gStringView[0] != 'a') return 1;
+            if (gStringView[3] != 0) return 2;
             return 0;
         }
     )", "syntax_global_string_view.cdd"), 0);
@@ -530,9 +530,9 @@ TEST_F(SyntaxGapsE2E, C99ArrayParameterQualifiers) {
 TEST_F(SyntaxGapsE2E, AdjacentStringLiteralConcatenation) {
     EXPECT_EQ(runSyntaxSource(R"(
         int32 main() {
-            string_view s = "ab" "cd";
-            if (s.len != 4) return 1;
-            if (s[0] != 'a' || s[3] != 'd') return 2;
+            const char* s = "ab" "cd";
+            if (s[0] != 'a' || s[3] != 'd') return 1;
+            if (s[4] != 0) return 2;
             return 0;
         }
     )", "sg07_adjacent_strings.cdd"), 0);
@@ -597,7 +597,7 @@ TEST_F(SyntaxGapsE2E, RangeForArrayByReference) {
     )", "sg21_range_for_ref.cdd"), 0);
 }
 
-TEST_F(SyntaxGapsE2E, RangeForSliceAndStringView) {
+TEST_F(SyntaxGapsE2E, RangeForSlice) {
     EXPECT_EQ(runSyntaxSource(R"(
         int32 main() {
             int32 a[4] = {1, 2, 3, 4};
@@ -606,12 +606,7 @@ TEST_F(SyntaxGapsE2E, RangeForSliceAndStringView) {
             for (int32 x : s) {
                 sum = sum + x;
             }
-            string_view v = "abc";
-            int32 chars = 0;
-            for (char c : v) {
-                chars = chars + c;
-            }
-            return sum + chars - (5 + 97 + 98 + 99);
+            return sum - 5;
         }
     )", "sg21_range_for_slice_str.cdd"), 0);
 }

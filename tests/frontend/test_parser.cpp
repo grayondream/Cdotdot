@@ -2417,16 +2417,6 @@ TEST_F(ParserTest, ResultLowercaseParses) {
     EXPECT_EQ(var->type->kind, TypeKind::Result);
 }
 
-// P1-06 / T2 (I4/D3): `str` 硬改名 `string_view`（DEC-18 先例）——
-// 新名解析为 string_view 类型（内部 TypeKind::Str，仅内部名不动）。
-TEST_F(ParserTest, StringViewTypeParses) {
-    auto tu = parse("string_view s;");
-    ASSERT_NE(tu, nullptr);
-    ASSERT_EQ(tu->declarations.size(), 1);
-    auto* var = dynamic_cast<VarDeclAST*>(tu->declarations[0].get());
-    ASSERT_NE(var, nullptr);
-    EXPECT_EQ(var->type->kind, TypeKind::Str);
-}
 
 // P1-06 / T2 (I4/D3): 旧名 `str` 不再是类型名——类型位置不再被识别。
 // （注意：顶层未知语句会被静默吞掉——P1-08 遗留；故用函数体内的

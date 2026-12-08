@@ -99,12 +99,6 @@ TEST_F(TypeNodeTest, TypeVolatile) {
     delete type;
 }
 
-TEST_F(TypeNodeTest, ManglesStringView) {
-    EXPECT_EQ(typeToMangled(typeCtx->getStrType()), "str");
-    Type* ptr = new Type(TypeKind::Pointer, typeCtx->getStrType());
-    EXPECT_EQ(typeToMangled(ptr), "strptr");
-}
-
 TEST_F(TypeNodeTest, QualifiedNameSeparatorIsNotAnIdentifierCharacter) {
     EXPECT_EQ(mangleQualifiedName("std::Vec"), "std.Vec");
     EXPECT_EQ(mangleQualifiedName("std.Vec"), "std.Vec");

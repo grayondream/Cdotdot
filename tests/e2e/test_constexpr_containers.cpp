@@ -237,30 +237,6 @@ TEST_F(ConstexprContainersTest, HashSetInConstexpr) {
     )", "ct_set.cdd"), 0);
 }
 
-TEST_F(ConstexprContainersTest, StringViewElementsInConstexpr) {
-    EXPECT_EQ(runWithImports(R"(
-        import std.vec;
-        import std.deque;
-        import std.hashmap;
-        import std.hashset;
-        import std.hash;
-        compile_time int32 strWork() {
-            std::Vec<string_view> v;
-            v.init();
-            v.push("alpha");
-            v.push("beta");
-            v.push("gamma");
-            if (v.len != 3) return -1;
-            if (v.get(1) != "beta") return -2;
-            if (!v.contains("gamma", std::equal_string)) return -3;
-            if (v.contains("delta", std::equal_string)) return -4;
-            v.destroy();
-            return 0;
-        }
-        int32 main() { compile_time int32 x = strWork(); return x; }
-    )", "ct_vec_string.cdd"), 0);
-}
-
 TEST_F(ConstexprContainersTest, OutParametersInConstexpr) {
     EXPECT_EQ(runWithImports(R"(
         import std.vec;
@@ -455,30 +431,6 @@ TEST_F(ConstexprContainersTest, EmptyVecTableIsReadableAtRuntime) {
             return 0;
         }
     )", "ct_table_empty.cdd"), 0);
-}
-
-TEST_F(ConstexprContainersTest, StringViewTableIsReadableAtRuntime) {
-    EXPECT_EQ(runWithImports(R"(
-        import std.vec;
-        import std.deque;
-        import std.hashmap;
-        import std.hashset;
-        compile_time std::Vec<string_view> make() {
-            std::Vec<string_view> v;
-            v.init();
-            v.push("alpha");
-            v.push("beta");
-            v.push("gamma");
-            return v;
-        }
-        compile_time std::Vec<string_view> T = make();
-        int32 main() {
-            if (T.len != 3) return 1;
-            if (T.get(1) != "beta") return 2;
-            if (T.get(2).len() != 5) return 3;
-            return 0;
-        }
-    )", "ct_table_str.cdd"), 0);
 }
 
 TEST_F(ConstexprContainersTest, HashMapTableIsReadableAtRuntime) {

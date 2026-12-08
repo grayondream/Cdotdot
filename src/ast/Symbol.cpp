@@ -231,7 +231,6 @@ int conversionRank(Type* from, Type* to) {
 
     // Review 2.5: views/literals may become read-only C strings; mutable
     // char* requires an explicit cast.
-    if (from->kind == TypeKind::Str && isConstCharPointer(to)) return 1;
 
     // Enum types are strongly typed (TYP-09 / TYP-20): enum <-> integer/float
     // and enum <-> other enum require an explicit conversion. Exact-same-enum

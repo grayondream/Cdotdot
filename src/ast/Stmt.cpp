@@ -263,13 +263,7 @@ llvm::Value* RangeForStmtAST::codegen(CodegenContext& ctx) {
 
     llvm::Value* basePtr = nullptr;
     llvm::Value* len = nullptr;
-    if (rt->kind == TypeKind::Str) {
-        llvm::Value* v = range->codegen(ctx);
-        if (!v) return nullptr;
-        if (range->isLValue) v = ctx.readLValueValue(*range, v);
-        basePtr = builder.CreateExtractValue(v, 0, "rangefor.ptr");
-        len = builder.CreateExtractValue(v, 1, "rangefor.len");
-    } else if (rt->kind == TypeKind::Slice) {
+    if (rt->kind == TypeKind::Slice) {
         llvm::Value* v = range->codegen(ctx);
         if (!v) return nullptr;
         if (range->isLValue) v = ctx.readLValueValue(*range, v);

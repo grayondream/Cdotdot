@@ -137,11 +137,6 @@ TEST_F(ErgonomicsE2E, ResultConditionAndMethods) {
     )"), 0);
 }
 
-TEST_F(ErgonomicsE2E, StringViewDoesNotImplicitlyBecomeMutableCharPtr) {
-    EXPECT_FALSE(compiles(
-        "int32 main() { string_view v = \"abc\"; char* p = v; return p[0]; }"));
-}
-
 TEST_F(ErgonomicsE2E, StringLiteralDoesNotImplicitlyBecomeMutableCharPtr) {
     EXPECT_FALSE(compiles(
         "int32 main() { char* p = \"abc\"; return p[0]; }"));

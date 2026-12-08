@@ -66,7 +66,7 @@ TEST(CtValueTest, ContainerInfoDetectsStdContainers) {
     Type* i64 = tc.getInt64();
     Type* u32 = tc.getUInt32();
     Type* usize = tc.getUSize();
-    Type* str = tc.getStrType();
+    Type* str = new Type(TypeKind::Pointer, tc.getChar());
     auto* ptrI32 = new Type(TypeKind::Pointer, i32);
     auto* ptrI64 = new Type(TypeKind::Pointer, i64);
     auto* ptrU32 = new Type(TypeKind::Pointer, u32);
@@ -127,9 +127,6 @@ TEST(CtValueTest, DefaultValues) {
     EXPECT_EQ(f.type, CtValue::DOUBLE);
     EXPECT_EQ(f.doubleVal, 0.0);
 
-    auto s = ctDefaultValue(tc.getStrType());
-    EXPECT_EQ(s.type, CtValue::STR);
-    EXPECT_TRUE(s.strVal.empty());
 }
 
 TEST(CtValueTest, CloneDeepCopiesContainers) {

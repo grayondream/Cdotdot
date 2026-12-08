@@ -190,8 +190,6 @@ private:
     // P1-09 (FMT-07): builtin `format(fmt, args...) -> string`.
     bool tryAnalyzeFormatCall(CallExprAST& node);
 
-    // P1-09 (STD-10): builtin `split(s, sep) -> []str` / `split_destroy(parts)`.
-    bool tryAnalyzeSplitCall(CallExprAST& node);
     // Generic `slice_from(T*, usize) -> T[]` / `slice_data(T[]) -> T*`.
     bool tryAnalyzeSliceFromCall(CallExprAST& node);
     // P1-03 / GEN-03/06: 函数模板调用——推导/显式实参 → 实例化 → 调用点
@@ -199,9 +197,7 @@ private:
     bool tryAnalyzeTemplateCall(CallExprAST& node);
     bool tryAnalyzeAssertCall(CallExprAST& node);
     bool tryAnalyzePanicCall(CallExprAST& node);
-    bool tryAnalyzeStrFromCCall(CallExprAST& node);
     // P1-06 (FMT-01): builtin str methods.
-    void analyzeStrMethod(MethodCallExprAST& node, Type* objType);
     void analyzeOptionalMethod(MethodCallExprAST& node, Type* objType);
     void analyzeResultMethod(MethodCallExprAST& node, Type* objType);
     bool lowerToString(CallExprAST& node, size_t argIndex, Type* argType);

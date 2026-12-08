@@ -192,7 +192,8 @@ TEST_F(StdMemTest, BackendIsMimalloc) {
     EXPECT_EQ(runWithImports(R"(
         import std.mem;
         int32 main() {
-            if (std::backend_name() != "mimalloc") return 1;
+            const char* b = std::backend_name();
+            if (b[0] != 'm' || b[7] != 'c' || b[8] != 0) return 1;
             void* p = std::alloc(8);
             if (p == nullptr) return 2;
             std::dealloc(p);

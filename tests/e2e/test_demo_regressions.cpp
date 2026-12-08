@@ -255,20 +255,6 @@ TEST_F(DemoRegressionE2E, AddressOfFunctionDesignator) {
 }
 
 // Gap 2：string_view 下标 s[i] 取字节（等价 char_at）。
-TEST_F(DemoRegressionE2E, StringViewSubscript) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string_view s = "hello";
-            if (s[0] != 'h' || s[4] != 'o') { return 1; }
-            if (s.char_at(1) != 'e') { return 2; }
-            int32 sum2 = s[0] + s[1] + s[2];
-            if (sum2 != 'h' + 'e' + 'l') { return 3; }
-            return 0;
-        }
-    )", "reg_stridx.cdd"), 0);
-}
-
-// Gap 3：指针相减 p - q → 元素个数（ptrdiff）。
 TEST_F(DemoRegressionE2E, PointerDifference) {
     EXPECT_EQ(runSource(R"(
         int32 main() {

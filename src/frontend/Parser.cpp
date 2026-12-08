@@ -2496,11 +2496,6 @@ bool Parser::isTypeStart() const {
                 m_tokens[i + 1].type == TokenType::TOKEN_LT) {
                 return true;
             }
-            // P1-06 (FMT-01): builtin string_view remains until the final
-            // string_view removal; `string` is now an ordinary library type.
-            if (name == "string_view") {
-                return true;
-            }
             // CT-07: reflection result types.
             if (name == "FieldInfo" || name == "Attribute") {
                 return true;
@@ -3027,9 +3022,6 @@ Type* Parser::parseBaseType() {
             // P1-06 (FMT-01/02) + I4/D3: builtin monomorphic types
             // `string_view` (原 `str` 硬改名) / `string` — identifier
             // special-cases (same mechanism as optional/result), not keywords.
-            if (name == "string_view") {
-                return TypeContext::instance().getStrType();
-            }
             // CT-07: reflection result types (identifier special-cases).
             if (name == "FieldInfo") {
                 return TypeContext::instance().getFieldInfoType();

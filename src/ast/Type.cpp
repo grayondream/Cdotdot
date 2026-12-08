@@ -303,19 +303,14 @@ ResultType* TypeContext::getResultType(Type* successType, Type* errorType) {
     return new ResultType(successType, errorType);
 }
 
-StrType* TypeContext::getStrType() {
-    if (m_types.find(TypeKind::Str) == m_types.end()) {
-        m_types[TypeKind::Str] = new StrType();
-    }
-    return static_cast<StrType*>(m_types[TypeKind::Str]);
-}
-
 // CT-07: `FieldInfo` — { string_view name; usize offset; usize size; }.
 StructType* TypeContext::getFieldInfoType() {
     auto& tc = TypeContext::instance();
     if (StructType* s = tc.getStruct("FieldInfo")) return s;
     auto* st = new StructType("FieldInfo");
-    st->addField("name", tc.getStrType());
+    Type* nameChar = new Type(*tc.getChar());
+    nameChar->isConst = true;
+    st->addField("name", new Type(TypeKind::Pointer, nameChar));
     st->addField("offset", tc.getUSize());
     st->addField("size", tc.getUSize());
     tc.addStruct("FieldInfo", st);
@@ -327,7 +322,9 @@ StructType* TypeContext::getAttributeType() {
     auto& tc = TypeContext::instance();
     if (StructType* s = tc.getStruct("Attribute")) return s;
     auto* st = new StructType("Attribute");
-    st->addField("name", tc.getStrType());
+    Type* nameChar = new Type(*tc.getChar());
+    nameChar->isConst = true;
+    st->addField("name", new Type(TypeKind::Pointer, nameChar));
     tc.addStruct("Attribute", st);
     return st;
 }

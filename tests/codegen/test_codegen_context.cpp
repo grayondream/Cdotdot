@@ -90,14 +90,11 @@ TEST_F(CodegenContextTest, StringExpr) {
     auto expr = std::make_unique<StringExprAST>("hello");
     llvm::Value* val = expr->codegen(*ctx);
     ASSERT_NE(val, nullptr);
-    // P1-06 (FMT-03): a literal is a `str` — canonical struct {ptr, len}.
-    ASSERT_TRUE(val->getType()->isStructTy());
-    auto* st = llvm::cast<llvm::ConstantStruct>(llvm::dyn_cast<llvm::Constant>(val));
-    ASSERT_NE(st, nullptr);
-    EXPECT_EQ(st->getNumOperands(), 2u);
-    auto* len = llvm::dyn_cast<llvm::ConstantInt>(st->getOperand(1));
-    ASSERT_NE(len, nullptr);
-    EXPECT_EQ(len->getZExtValue(), 5u);
+    // Plain literals are NUL-terminated C strings: `const char*`.
+    EXPECT_TRUE(val->getType()->isPointerTy());
+    auto* gv = llvm::dyn_cast<llvm::GlobalVariable>(val);
+    ASSERT_NE(gv, nullptr);
+    ASSERT_TRUE(gv->hasInitializer());
 }
 
 TEST_F(CodegenContextTest, BinaryExprAdd) {

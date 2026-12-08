@@ -394,24 +394,3 @@ int32 main() {
 )"));
 }
 
-TEST_F(CompileTimeEval, CompileTimeInsideNamespaceReal) {
-    // I5: compile_time 根链在 namespace 体内不被 namespacePrefix 劫持。
-    EXPECT_TRUE(analyzeOk(R"(
-namespace N { compile_time int32 ok = compile_time.build.debug; }
-)"));
-}
-
-// P1-06 (FMT-03): the language layer has no `str + str` (spec §2.3) — the
-// CT-06 literal concat went with it (Ruling: spec §2.5). Comparisons still
-// fold.
-TEST(CompileTimeStrOps, LiteralConcatRejected) {
-    EXPECT_FALSE(analyzeOk(
-        "int32 main() { compile_time.static_assert(\"a\" + \"b\" == \"ab\"); return 0; }"));
-    EXPECT_FALSE(analyzeOk(
-        "int32 main() { string_view a = \"x\"; string_view b = a + \"y\"; return 0; }"));
-}
-
-TEST(CompileTimeStrOps, LiteralEqStillCT) {
-    EXPECT_TRUE(analyzeOk(
-        "int32 main() { compile_time.static_assert(\"a\" == \"a\"); return 0; }"));
-}

@@ -97,12 +97,12 @@ TEST_F(ReflectionE2E, NameOfReturnsTypeName) {
     EXPECT_EQ(runSource(R"(
         struct S { int32 a; };
         int32 main() {
-            string_view n = compile_time.name_of(S);
+            const char* n = compile_time.name_of(S);
             // typeToString(S) == "struct S" (8 chars).
-            if (n.len() != 8) return 1;
-            if (n[0] != 's') return 2;
-            if (n[4] != 'c') return 3;
-            if (n[7] != 'S') return 4;
+            if (n[0] != 's') return 1;
+            if (n[4] != 'c') return 2;
+            if (n[7] != 'S') return 3;
+            if (n[8] != 0) return 4;
             return 0;
         }
     )", "refl_name.cdd"), 0);
@@ -114,9 +114,9 @@ TEST_F(ReflectionE2E, FieldsOfReturnsFieldTable) {
         int32 main() {
             FieldInfo[] fs = compile_time.fields_of(S);
             if (fs.len != 2) return 1;
-            if (fs[0].name.len() != 1 || fs[0].name[0] != 'a') return 2;
+            if (fs[0].name[0] != 'a' || fs[0].name[1] != 0) return 2;
             if (fs[0].offset != 0) return 3;
-            if (fs[1].name.len() != 1 || fs[1].name[0] != 'b') return 4;
+            if (fs[1].name[0] != 'b' || fs[1].name[1] != 0) return 4;
             if (fs[1].offset != 8) return 5;
             return 0;
         }
@@ -129,11 +129,11 @@ TEST_F(ReflectionE2E, AttributesOfReturnsAnnotations) {
         int32 main() {
             Attribute[] attrs = compile_time.attributes_of(S);
             if (attrs.len != 1) return 1;
-            string_view n = attrs[0].name;
-            if (n.len() != 10) return 2;
+            const char* n = attrs[0].name;
             for (int32 i = 0; i < 10; ++i) {
-                if (n[i] != "deprecated"[i]) return 3;
+                if (n[i] != "deprecated"[i]) return 2;
             }
+            if (n[10] != 0) return 3;
             return 0;
         }
     )", "refl_attrs.cdd"), 0);

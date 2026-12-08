@@ -114,11 +114,6 @@ export bool operator!=(StringView a, StringView b) { return !(a == b); }
 // overloaded methods on the struct (CDD rejects overloaded instance methods).
 export bool operator==(StringView a, const char* b) { return a == sv(b); }
 export bool operator!=(StringView a, const char* b) { return a != sv(b); }
-// Transitional (until the compiler removes builtin string_view): literals are
-// still builtin string_view values during the library migration.
-export bool operator==(StringView a, string_view b) { return a == sv(b.data, b.len); }
-export bool operator!=(StringView a, string_view b) { return a != sv(b.data, b.len); }
-
 // ===== manual owning string (explicit clone/destroy; no compiler hooks) =====
 
 export struct String {

@@ -16,7 +16,6 @@
 
 // P1-06: builtin str/string lowering (defined at file bottom).
 static llvm::Value* codegenBuiltinMethod(CodegenContext& ctx, MethodCallExprAST& node);
-static llvm::Value* codegenStrFromC(CodegenContext& ctx, CallExprAST& node);
 // CT-07: compile_time reflection lowering (defined at file bottom).
 static llvm::Value* codegenReflection(CodegenContext& ctx, MethodCallExprAST& node);
 
@@ -403,24 +402,10 @@ llvm::Value* StringExprAST::codegen(CodegenContext& ctx) {
             llvm::GlobalValue::PrivateLinkage, arrConst, ".u8str");
         return ctx.getBuilder().CreateConstInBoundsGEP2_32(arrTy, gv, 0, 0, "u8str.ptr");
     }
-    // P1-06 (FMT-03): literal is a `str` — {ptr, len} of a static global
-    // (CreateGlobalString product); non-owning, globally alive (DEC-20).
-    llvm::LLVMContext& c = ctx.getContext();
-    auto* strTy = llvm::StructType::getTypeByName(c, "str");
-    if (!strTy) {
-        strTy = llvm::StructType::create(c,
-            {llvm::PointerType::get(c, 0), llvm::Type::getInt64Ty(c)}, "str");
-    }
-    // The builder has no insertion block while materializing a global
-    // initializer; pass the module explicitly so CreateGlobalString does not
-    // dereference a null insertion block.
-    llvm::Value* ptr = ctx.getBuilder().CreateGlobalString(
+    // Plain literals are `const char*`: a static NUL-terminated C string.
+    return ctx.getBuilder().CreateGlobalString(
         value, ".str", /*AddressSpace=*/0, &ctx.getModule());
-    return llvm::ConstantStruct::get(strTy,
-        {llvm::dyn_cast<llvm::Constant>(ptr),
-         llvm::ConstantInt::get(llvm::Type::getInt64Ty(c), value.size())});
 }
-
 llvm::Value* VariableExprAST::codegen(CodegenContext& ctx) {
     // Enumerator: materialize the compile-time integer constant.
     if (isEnumConstant) {
@@ -571,56 +556,6 @@ llvm::Value* BinaryExprAST::codegen(CodegenContext& ctx) {
     rhs = emitRValue(ctx, *right, rhs);
 
     auto& builder = ctx.getBuilder();
-
-    // P1-06 (FMT-01): str == / != compare bytes — length first, then memcmp
-    // over the (equal) length; never read past either view.
-    {
-        Type* lTy = left->type;
-        Type* rTy = right->type;
-        auto isStrT = [](Type* t) {
-            while (t && t->kind == TypeKind::Typedef)
-                t = static_cast<TypedefType*>(t)->aliasedType;
-            return t && t->kind == TypeKind::Str;
-        };
-        if ((op == BinaryOp::Eq || op == BinaryOp::NotEq) &&
-            isStrT(lTy) && isStrT(rTy) &&
-            lhs->getType()->isStructTy() && rhs->getType()->isStructTy()) {
-            llvm::LLVMContext& c = ctx.getContext();
-            llvm::Value* lenL = builder.CreateExtractValue(lhs, 1, "strlen.l");
-            llvm::Value* lenR = builder.CreateExtractValue(rhs, 1, "strlen.r");
-            llvm::Value* lenEq = builder.CreateICmpEQ(lenL, lenR, "strlen.eq");
-            // Lengths differ → Eq false / Ne true, and memcmp must NOT run
-            // (select does not short-circuit: it would read past the shorter
-            // view — final review I1). Branch instead.
-            llvm::Function* fn = builder.GetInsertBlock()->getParent();
-            llvm::BasicBlock* condBB = builder.GetInsertBlock();
-            llvm::BasicBlock* cmpBB = llvm::BasicBlock::Create(c, "str.cmp", fn);
-            llvm::BasicBlock* doneBB = llvm::BasicBlock::Create(c, "str.done", fn);
-            builder.CreateCondBr(lenEq, cmpBB, doneBB);
-
-            builder.SetInsertPoint(cmpBB);
-            llvm::Value* ptrL = builder.CreateExtractValue(lhs, 0, "strptr.l");
-            llvm::Value* ptrR = builder.CreateExtractValue(rhs, 0, "strptr.r");
-            llvm::FunctionType* memcmpTy = llvm::FunctionType::get(
-                llvm::Type::getInt32Ty(c),
-                {llvm::PointerType::get(c, 0), llvm::PointerType::get(c, 0),
-                 llvm::Type::getInt64Ty(c)},
-                false);
-            llvm::FunctionCallee memcmpFn =
-                ctx.getModule().getOrInsertFunction("memcmp", memcmpTy);
-            llvm::Value* bytesEq = builder.CreateICmpEQ(
-                builder.CreateCall(memcmpFn, {ptrL, ptrR, lenL}, "memcmp"),
-                llvm::ConstantInt::get(llvm::Type::getInt32Ty(c), 0), "bytes.eq");
-            builder.CreateBr(doneBB);
-
-            builder.SetInsertPoint(doneBB);
-            auto* eq = builder.CreatePHI(llvm::Type::getInt1Ty(c), 2, "str.eq");
-            eq->addIncoming(llvm::ConstantInt::getFalse(c), condBB);
-            eq->addIncoming(bytesEq, cmpBB);
-            return op == BinaryOp::Eq ? static_cast<llvm::Value*>(eq)
-                                      : builder.CreateNot(eq, "str.ne");
-        }
-    }
 
     // Pointer arithmetic (ptr +/- int, int + ptr) must use GEP, not add/sub.
     auto pointerLike = [](Type* t) {
@@ -1234,10 +1169,6 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
         return ctx.getBuilder().CreateExtractValue(v, {0}, "slice.data");
     }
 
-    // P1-06 (FMT-04): builtin str_from_c — strlen + {ptr, len} assembly.
-    if (isStrFromC) {
-        return codegenStrFromC(ctx, *this);
-    }
     // Builtin `assert(cond)`: on a false condition, report the call site and
     // abort; on success, fall through. Never silently recovers.
     if (isAssert) {
@@ -1595,75 +1526,6 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
             builder.CreateExtractValue(res, 0, "fmt.rptr"),
             builder.CreateExtractValue(res, 1, "fmt.rlen"),
             builder.CreateExtractValue(res, 2, "fmt.rcap"));
-    }
-
-    // P1-09 (STD-10): builtin `split(s, sep) -> []str` — malloc'd str-view
-    // array + {ptr, count} slice. A dynamic empty separator panics here (the
-    // literal case is rejected at sema).
-    if (isSplit || isSplitDestroy) {
-        llvm::LLVMContext& c = ctx.getContext();
-        auto& builder = ctx.getBuilder();
-        auto* i64Ty = llvm::Type::getInt64Ty(c);
-        auto* ptrTy = llvm::PointerType::get(c, 0);
-
-        if (isSplitDestroy) {
-            auto freeFn = ctx.getModule().getOrInsertFunction(
-                "free", llvm::FunctionType::get(llvm::Type::getVoidTy(c),
-                                                {ptrTy}, false));
-            llvm::Value* v = args[0]->codegen(ctx);
-            if (!v) return nullptr;
-            if (args[0]->isLValue) v = readLValue(ctx, *args[0], v);
-            llvm::Value* arr = builder.CreateExtractValue(v, 0, "split.arr");
-            return builder.CreateCall(freeFn, {arr});
-        }
-
-        auto freeFn = ctx.getModule().getOrInsertFunction(
-            "free", llvm::FunctionType::get(llvm::Type::getVoidTy(c),
-                                            {ptrTy}, false));
-        llvm::Value* vals[2];
-        for (int k = 0; k < 2; ++k) {
-            llvm::Value* v = args[k]->codegen(ctx);
-            if (!v) return nullptr;
-            if (args[k]->isLValue) v = readLValue(ctx, *args[k], v);
-            vals[k] = v;
-        }
-        // Both str and string carry {ptr, len} in fields 0/1.
-        llvm::Value* sPtr = builder.CreateExtractValue(vals[0], 0, "split.sptr");
-        llvm::Value* sLen = builder.CreateExtractValue(vals[0], 1, "split.slen");
-        llvm::Value* sepPtr = builder.CreateExtractValue(vals[1], 0, "split.seppt");
-        llvm::Value* sepLen = builder.CreateExtractValue(vals[1], 1, "split.sepln");
-
-        llvm::Function* fn = builder.GetInsertBlock()->getParent();
-        llvm::BasicBlock* okBB = llvm::BasicBlock::Create(c, "split.ok", fn);
-        llvm::BasicBlock* badBB = llvm::BasicBlock::Create(c, "split.bad", fn);
-        auto* empty = builder.CreateICmpEQ(
-            sepLen, llvm::ConstantInt::get(i64Ty, 0), "split.sep.empty");
-        builder.CreateCondBr(empty, badBB, okBB);
-        builder.SetInsertPoint(badBB);
-        {
-            std::string prefix = nodeSourcePrefix(*this);
-            std::string fmtStr = prefix.empty()
-                ? "panic: split: empty separator\n"
-                : prefix + ": panic: split: empty separator\n";
-            llvm::Value* fmt = builder.CreateGlobalString(fmtStr, ".splitfmt");
-            emitDprintfAndAbort(ctx, fmt, {});
-            builder.CreateUnreachable();
-        }
-
-        builder.SetInsertPoint(okBB);
-        auto savedIP = builder.saveIP();
-        llvm::Function* splitHelper = ctx.getSplitFn();
-        builder.restoreIP(savedIP);
-        auto* cntAddr = builder.CreateAlloca(i64Ty, nullptr, "split.cnt");
-        llvm::Value* arr =
-            builder.CreateCall(splitHelper, {sPtr, sLen, sepPtr, sepLen, cntAddr},
-                               "split.arr");
-        llvm::Value* cnt = builder.CreateLoad(i64Ty, cntAddr, "split.n");
-        llvm::Value* out = llvm::Constant::getNullValue(
-            ctx.getLLVMType(TypeContext::instance().getSliceType(
-                TypeContext::instance().getStrType())));
-        out = builder.CreateInsertValue(out, arr, {0});
-        return builder.CreateInsertValue(out, cnt, {1});
     }
 
     // Indirect call through a function-pointer variable.
@@ -2554,11 +2416,6 @@ llvm::Value* ArrayAccessExprAST::codegen(CodegenContext& ctx) {
         if (array->isLValue) arrVal = ctx.loadValue(arrVal, arrType);
         if (st->elementType) elemTy = ctx.getLLVMType(st->elementType);
         arrVal = ctx.getBuilder().CreateExtractValue(arrVal, {0}, "slice.ptr");
-    } else if (arrType && arrType->kind == TypeKind::Str) {
-        // P1-06 (FMT-01): load the {ptr, len} header, index its buffer.
-        if (array->isLValue) arrVal = ctx.loadValue(arrVal, arrType);
-        elemTy = llvm::Type::getInt8Ty(ctx.getContext());
-        arrVal = ctx.getBuilder().CreateExtractValue(arrVal, {0}, "str.ptr");
     }
 
     auto& builder = ctx.getBuilder();
@@ -2577,17 +2434,8 @@ llvm::Value* RangeExprAST::codegen(CodegenContext& ctx) {
     llvm::Value* basePtr = nullptr;
     llvm::Value* totalLen = nullptr;
     Type* elemType = nullptr;
-    bool stringLike = false;
 
-    if (objType->kind == TypeKind::Str) {
-        llvm::Value* v = object->codegen(ctx);
-        if (!v) return nullptr;
-        if (object->isLValue) v = readLValue(ctx, *object, v);
-        basePtr = builder.CreateExtractValue(v, 0, "range.ptr");
-        totalLen = builder.CreateExtractValue(v, 1, "range.len");
-        elemType = TypeContext::instance().getChar();
-        stringLike = true;
-    } else if (objType->kind == TypeKind::Slice) {
+    if (objType->kind == TypeKind::Slice) {
         llvm::Value* v = object->codegen(ctx);
         if (!v) return nullptr;
         if (object->isLValue) v = readLValue(ctx, *object, v);
@@ -2656,7 +2504,6 @@ llvm::Value* RangeExprAST::codegen(CodegenContext& ctx) {
     llvm::Value* res = llvm::Constant::getNullValue(resTy);
     res = builder.CreateInsertValue(res, subPtr, {0});
     res = builder.CreateInsertValue(res, subLen, {1});
-    (void)stringLike;
     (void)i8Ty;
     return res;
 }
@@ -2800,25 +2647,6 @@ llvm::Value* MemberAccessExprAST::codegen(CodegenContext& ctx) {
             return llvm::ConstantInt::get(
                 llvm::Type::getInt64Ty(ctx.getContext()),
                 static_cast<ArrayType*>(st)->size);
-        }
-        if (st && st->kind == TypeKind::Str) {
-            if (memberName == "len" || memberName == "char_count" ||
-                memberName == "data") {
-                llvm::Value* v = object->codegen(ctx);
-                if (!v) return nullptr;
-                if (object->isLValue) v = readLValue(ctx, *object, v);
-                auto& builder = ctx.getBuilder();
-                if (memberName == "data")
-                    return builder.CreateExtractValue(v, 0, "str.data");
-                if (memberName == "len")
-                    return builder.CreateExtractValue(v, 1, "str.len");
-                auto savedIP = builder.saveIP();
-                llvm::Function* cntFn = ctx.getUtf8CharCountFn();
-                builder.restoreIP(savedIP);
-                llvm::Value* ptr = builder.CreateExtractValue(v, 0, "seq.ptr");
-                llvm::Value* len = builder.CreateExtractValue(v, 1, "seq.len");
-                return builder.CreateCall(cntFn, {ptr, len}, "seq.chars");
-            }
         }
     }
 
@@ -3463,126 +3291,6 @@ static llvm::Value* codegenBuiltinMethod(CodegenContext& ctx, MethodCallExprAST&
             if (node.object->isLValue) obj = readLValue(ctx, *node.object, obj);
             return builder.CreateExtractValue(obj, 1, "slice.len");
         }
-        case BuiltinMethod::StrLen: {
-            llvm::Value* obj = builtinObjectValue(ctx, node);
-            if (!obj) return nullptr;
-            return builder.CreateExtractValue(obj, 1, "str.len");
-        }
-        case BuiltinMethod::StrData: {
-            llvm::Value* obj = builtinObjectValue(ctx, node);
-            if (!obj) return nullptr;
-            return builder.CreateExtractValue(obj, 0, "str.data");
-        }
-        case BuiltinMethod::StrCharCount: {
-            // NOTE: getUtf8CharCountFn() may synthesize IR and re-point the
-            // shared builder — save/restore the caller's insertion point.
-            auto savedIP = builder.saveIP();
-            llvm::Function* cntFn = ctx.getUtf8CharCountFn();
-            builder.restoreIP(savedIP);
-            llvm::Value* obj = builtinObjectValue(ctx, node);
-            if (!obj) return nullptr;
-            llvm::Value* ptr = builder.CreateExtractValue(obj, 0, "str.ptr");
-            llvm::Value* len = builder.CreateExtractValue(obj, 1, "str.len");
-            return builder.CreateCall(cntFn, {ptr, len}, "str.count");
-        }
-        case BuiltinMethod::StrCharAt: {
-            llvm::Value* obj = builtinObjectValue(ctx, node);
-            if (!obj) return nullptr;
-            llvm::Value* ptr = builder.CreateExtractValue(obj, 0, "str.ptr");
-            llvm::Value* idx = node.args[0]->codegen(ctx);
-            if (!idx) return nullptr;
-            if (node.args[0]->isLValue) idx = readLValue(ctx, *node.args[0], idx);
-            idx = builder.CreateSExtOrTrunc(idx, i64Ty, "str.idx64");
-            llvm::Value* bytePtr =
-                builder.CreateGEP(i8Ty, ptr, idx, "str.bytep");
-            return builder.CreateLoad(i8Ty, bytePtr, "str.byte");
-        }
-        case BuiltinMethod::StrCharLenAt: {
-            // Same builder-hijack caveat as StrCharCount above.
-            auto savedIP = builder.saveIP();
-            llvm::Function* lenAtFn = ctx.getUtf8CharLenAtFn();
-            builder.restoreIP(savedIP);
-            llvm::Value* obj = builtinObjectValue(ctx, node);
-            if (!obj) return nullptr;
-            llvm::Value* ptr = builder.CreateExtractValue(obj, 0, "str.ptr");
-            llvm::Value* idx = node.args[0]->codegen(ctx);
-            if (!idx) return nullptr;
-            if (node.args[0]->isLValue) idx = readLValue(ctx, *node.args[0], idx);
-            idx = builder.CreateSExtOrTrunc(idx, i64Ty, "str.idx64");
-            return builder.CreateCall(lenAtFn, {ptr, idx}, "str.width");
-        }
-        case BuiltinMethod::StrFind:
-        case BuiltinMethod::StrRFind: {
-            // P1-09 (STD-10): needle scan over the byte view. The needle
-            // accepts str or string (both carry {ptr, len} prefix fields).
-            auto savedIP = builder.saveIP();
-            llvm::Function* findFn =
-                ctx.getStrFindFn(node.builtinMethod == BuiltinMethod::StrRFind);
-            builder.restoreIP(savedIP);
-            llvm::Value* obj = builtinObjectValue(ctx, node);
-            if (!obj) return nullptr;
-            llvm::Value* ptr = builder.CreateExtractValue(obj, 0, "str.ptr");
-            llvm::Value* len = builder.CreateExtractValue(obj, 1, "str.len");
-            llvm::Value* nv = node.args[0]->codegen(ctx);
-            if (!nv) return nullptr;
-            if (node.args[0]->isLValue)
-                nv = readLValue(ctx, *node.args[0], nv);
-            Type* nArg = node.args[0]->type;
-            while (nArg && nArg->kind == TypeKind::Typedef)
-                nArg = static_cast<TypedefType*>(nArg)->aliasedType;
-            llvm::Value* nptr = builder.CreateExtractValue(nv, 0, "n.sptr");
-            llvm::Value* nlen = builder.CreateExtractValue(nv, 1, "n.slen");
-            return builder.CreateCall(findFn, {ptr, len, nptr, nlen},
-                                      node.builtinMethod == BuiltinMethod::StrFind
-                                          ? "str.find"
-                                          : "str.rfind");
-        }
-        case BuiltinMethod::StrSub: {
-            // P1-09 (STD-10): zero-copy byte-range view. begin < 0 ||
-            // end < begin || end > len aborts (str.sub: out of bounds).
-            llvm::Value* obj = builtinObjectValue(ctx, node);
-            if (!obj) return nullptr;
-            llvm::Value* ptr = builder.CreateExtractValue(obj, 0, "str.ptr");
-            llvm::Value* len = builder.CreateExtractValue(obj, 1, "str.len");
-            auto index64 = [&](ExprAST& arg) -> llvm::Value* {
-                llvm::Value* v = arg.codegen(ctx);
-                if (!v) return nullptr;
-                if (arg.isLValue) v = readLValue(ctx, arg, v);
-                return builder.CreateSExtOrTrunc(v, i64Ty, "sub.idx64");
-            };
-            llvm::Value* begin = index64(*node.args[0]);
-            if (!begin) return nullptr;
-            llvm::Value* end = index64(*node.args[1]);
-            if (!end) return nullptr;
-
-            llvm::Function* fn = builder.GetInsertBlock()->getParent();
-            llvm::BasicBlock* okBB = llvm::BasicBlock::Create(c, "sub.ok", fn);
-            llvm::BasicBlock* badBB = llvm::BasicBlock::Create(c, "sub.bad", fn);
-            auto* neg = builder.CreateICmpSLT(begin, llvm::ConstantInt::get(i64Ty, 0), "sub.neg");
-            auto* inverted = builder.CreateICmpSLT(end, begin, "sub.inv");
-            auto* over = builder.CreateICmpSGT(end, len, "sub.over");
-            auto* bad = builder.CreateOr(neg, builder.CreateOr(inverted, over), "sub.oob");
-            builder.CreateCondBr(bad, badBB, okBB);
-
-            builder.SetInsertPoint(badBB);
-            {
-                std::string prefix = nodeSourcePrefix(node);
-                std::string fmtStr = prefix.empty()
-                    ? "panic: str.sub: out of bounds\n"
-                    : prefix + ": panic: str.sub: out of bounds\n";
-                llvm::Value* fmt = builder.CreateGlobalString(fmtStr, ".subfmt");
-                emitDprintfAndAbort(ctx, fmt, {});
-                builder.CreateUnreachable();
-            }
-
-            builder.SetInsertPoint(okBB);
-            llvm::Value* subPtr = builder.CreateGEP(i8Ty, ptr, begin, "sub.ptr");
-            llvm::Value* subLen = builder.CreateSub(end, begin, "sub.len");
-            llvm::Value* v = llvm::Constant::getNullValue(
-                ctx.getLLVMType(TypeContext::instance().getStrType()));
-            v = builder.CreateInsertValue(v, subPtr, {0});
-            return builder.CreateInsertValue(v, subLen, {1});
-        }
         case BuiltinMethod::OptionalIsSome:
         case BuiltinMethod::OptionalIsNone: {
             llvm::Value* obj = builtinObjectValue(ctx, node);
@@ -3675,58 +3383,6 @@ static llvm::Value* codegenBuiltinMethod(CodegenContext& ctx, MethodCallExprAST&
     return nullptr;
 }
 
-static llvm::Value* codegenStrFromC(CodegenContext& ctx, CallExprAST& node) {
-    auto& builder = ctx.getBuilder();
-    llvm::LLVMContext& c = ctx.getContext();
-    auto* i64Ty = llvm::Type::getInt64Ty(c);
-
-    llvm::Value* arg = node.args[0]->codegen(ctx);
-    if (!arg) return nullptr;
-    if (node.args[0]->isLValue) arg = readLValue(ctx, *node.args[0], arg);
-
-    Type* argTy = node.args[0]->type;
-    while (argTy && argTy->kind == TypeKind::Typedef) {
-        argTy = static_cast<TypedefType*>(argTy)->aliasedType;
-    }
-    if (argTy && argTy->kind == TypeKind::Str) {
-        return arg; // identity view
-    }
-
-    // P1-06 (FMT-04): runtime buffers are validated (E2015's runtime
-    // companion) — an invalid sequence panics, never silently mis-decodes.
-    // Helper synthesis re-points the shared builder; save/restore around it.
-    auto savedIP = builder.saveIP();
-    auto* validateFn = ctx.getUtf8ValidateFn();
-    auto* strlenTy = llvm::FunctionType::get(i64Ty, {llvm::PointerType::get(c, 0)}, false);
-    llvm::FunctionCallee strlenFn =
-        ctx.getModule().getOrInsertFunction("strlen", strlenTy);
-    builder.restoreIP(savedIP);
-
-    llvm::Value* len = builder.CreateCall(strlenFn, {arg}, "strfromc.len");
-    llvm::Value* valid = builder.CreateCall(validateFn, {arg, len}, "strfromc.valid");
-
-    llvm::Function* fn = builder.GetInsertBlock()->getParent();
-    llvm::BasicBlock* okBB = llvm::BasicBlock::Create(c, "utf8.ok", fn);
-    llvm::BasicBlock* badBB = llvm::BasicBlock::Create(c, "utf8.bad", fn);
-    builder.CreateCondBr(valid, okBB, badBB);
-
-    builder.SetInsertPoint(badBB);
-    {
-        std::string prefix = nodeSourcePrefix(node);
-        std::string fmtStr = prefix.empty()
-            ? "panic: invalid UTF-8 sequence\n"
-            : prefix + ": panic: invalid UTF-8 sequence\n";
-        llvm::Value* fmt = builder.CreateGlobalString(fmtStr, ".utf8fmt");
-        emitDprintfAndAbort(ctx, fmt, {});
-        builder.CreateUnreachable();
-    }
-
-    builder.SetInsertPoint(okBB);
-    llvm::Value* v = llvm::Constant::getNullValue(ctx.getLLVMType(TypeContext::instance().getStrType()));
-    v = builder.CreateInsertValue(v, arg, {0});
-    return builder.CreateInsertValue(v, len, {1});
-}
-
 // CT-07: compile_time reflection — name_of/fields_of/attributes_of. Sema has
 // recorded the data in ReflectionRegistry (keyed by the target type's mangled
 // name); this materializes the runtime value: a {ptr,len} string_view for
@@ -3738,20 +3394,14 @@ static llvm::Value* codegenReflection(CodegenContext& ctx, MethodCallExprAST& no
     auto& builder = ctx.getBuilder();
     llvm::Type* i64 = llvm::Type::getInt64Ty(c);
 
-    auto strViewType = [&]() -> llvm::StructType* {
-        if (llvm::StructType* t = llvm::StructType::getTypeByName(c, "str")) return t;
-        return llvm::StructType::create(c, {llvm::PointerType::get(c, 0), i64}, "str");
-    };
-    auto buildStrView = [&](const std::string& s) -> llvm::Constant* {
-        llvm::Value* ptr = builder.CreateGlobalString(s, ".rflstr");
-        return llvm::ConstantStruct::get(strViewType(),
-            {llvm::dyn_cast<llvm::Constant>(ptr),
-             llvm::ConstantInt::get(i64, s.size())});
+    auto buildCStr = [&](const std::string& s) -> llvm::Constant* {
+        return llvm::dyn_cast<llvm::Constant>(
+            builder.CreateGlobalString(s, ".rflstr"));
     };
 
     if (node.reflectKind == MethodCallExprAST::ReflectionKind::NameOf) {
         std::string name = registry.getName(key);
-        return buildStrView(name);
+        return buildCStr(name);
     }
 
     // fields_of / attributes_of — a global [N x Elem] array + {ptr, len} view.
@@ -3766,7 +3416,7 @@ static llvm::Value* codegenReflection(CodegenContext& ctx, MethodCallExprAST& no
         if (const auto* fields = registry.getFields(key)) {
             for (auto& f : *fields) {
                 elems.push_back(llvm::ConstantStruct::get(elemStruct,
-                    {buildStrView(f.name),
+                    {buildCStr(f.name),
                      llvm::ConstantInt::get(i64, static_cast<uint64_t>(f.offset)),
                      llvm::ConstantInt::get(i64, static_cast<uint64_t>(f.size))}));
             }
@@ -3776,7 +3426,7 @@ static llvm::Value* codegenReflection(CodegenContext& ctx, MethodCallExprAST& no
         elemStruct = llvm::dyn_cast<llvm::StructType>(elemLLVM);
         if (const auto* attrs = registry.getAttributes(key)) {
             for (auto& a : *attrs) {
-                elems.push_back(llvm::ConstantStruct::get(elemStruct, {buildStrView(a.name)}));
+                elems.push_back(llvm::ConstantStruct::get(elemStruct, {buildCStr(a.name)}));
             }
         }
     }

@@ -96,11 +96,12 @@ static int runSource(const std::string& source, const std::string& filename) {
 TEST_F(MultilineE2E, MultiLineContentPreserved) {
     EXPECT_EQ(runSource(R"(
         int32 main() {
-            string_view s = """hello
+            const char* s = """hello
 world""";
             // "hello\nworld" = 5 + 1 + 5 = 11 chars
-            if (s.len() != 11) return 1;
-            if (s[5] != '\n') return 2;
+            if (s[10] != 'd') return 1;
+            if (s[11] != 0) return 2;
+            if (s[5] != '\n') return 3;
             return 0;
         }
     )", "ml_e2e.cdd"), 0);
@@ -109,10 +110,11 @@ world""";
 TEST_F(MultilineE2E, EscapesStillDecoded) {
     EXPECT_EQ(runSource(R"(
         int32 main() {
-            string_view s = """a\tb""";
+            const char* s = """a\tb""";
             if (s[0] != 'a') return 1;
             if (s[1] != '\t') return 2;
             if (s[2] != 'b') return 3;
+            if (s[3] != 0) return 4;
             return 0;
         }
     )", "ml_esc.cdd"), 0);
