@@ -226,6 +226,93 @@ TEST_F(StdStringManualTest, ViewCharsRangeFor) {
     )", "svlib03.cdd"), 0);
 }
 
+
+TEST_F(StdStringManualTest, StringBasicsExec) {
+    EXPECT_EQ(runWithImports(R"(
+        import std.string;
+        int32 main() {
+            String s = String::new(sv("ab"));
+            s.append(sv("cd"));
+            s.push('!');
+            if (s.len != 5) { return 1; }
+            if (s[0] != 'a' || s[4] != '!') { return 2; }
+            if (s.c_str()[5] != 0) { return 3; }
+            if (s.capacity() < 5) { return 4; }
+            if (s.view() != sv("abcd!")) { return 5; }
+            if (s.sub(1, 3) != sv("bc")) { return 6; }
+            if (s.find(sv("cd")) != 2) { return 7; }
+            if (s.rfind(sv("!")) != 4) { return 8; }
+            if (s.char_count() != 5) { return 9; }
+            int32 n = 0;
+            for (char c : s.chars()) { n = n + 1; }
+            if (n != 5) { return 10; }
+            s.destroy();
+            if (s.len != 0 || s.cap != 0 || s.data != nullptr) { return 11; }
+            s.destroy();
+            return 0;
+        }
+    )", "strlib01.cdd"), 0);
+}
+
+TEST_F(StdStringManualTest, StringCloneIndependent) {
+    EXPECT_EQ(runWithImports(R"(
+        import std.string;
+        int32 main() {
+            String a = String::new(sv("x"));
+            String b = a.clone();
+            if (a.data == b.data) { return 1; }
+            a.destroy();
+            if (b.view() != sv("x")) { return 2; }
+            b.destroy();
+            return 0;
+        }
+    )", "strlib02.cdd"), 0);
+}
+
+TEST_F(StdStringManualTest, StringCopyIsShallowAndUserOwned) {
+    EXPECT_EQ(runWithImports(R"(
+        import std.string;
+        int32 main() {
+            String a = String::new(sv("x"));
+            String b = a;
+            if (a.data != b.data || b.len != 1) { return 1; }
+            a.destroy();
+            // b still points at the freed buffer: clear the header, don't destroy.
+            b.data = nullptr;
+            b.len = 0;
+            b.cap = 0;
+            return 0;
+        }
+    )", "strlib03.cdd"), 0);
+}
+
+TEST_F(StdStringManualTest, StringSelfAppend) {
+    EXPECT_EQ(runWithImports(R"(
+        import std.string;
+        int32 main() {
+            String s = String::new(sv("ab"));
+            s.append(s.view());
+            if (s.view() != sv("abab")) { return 1; }
+            s.push('c');
+            if (s.view() != sv("ababc")) { return 2; }
+            s.destroy();
+            return 0;
+        }
+    )", "strlib04.cdd"), 0);
+}
+
+TEST_F(StdStringManualTest, StringNoImplicitCString) {
+    auto result = analyzeWithImports(R"(
+        import std.string;
+        int32 main() {
+            String s = String::new(sv("x"));
+            const char* p = s;
+            return 0;
+        }
+    )", "strlib_bad1.cdd");
+    EXPECT_TRUE(result.hasErrors);
+}
+
 TEST_F(StdStringManualTest, RejectsLiteralToView) {
     auto result = analyzeWithImports(R"(
         import std.string;

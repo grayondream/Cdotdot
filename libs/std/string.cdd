@@ -119,6 +119,128 @@ export bool operator!=(StringView a, const char* b) { return a != sv(b); }
 export bool operator==(StringView a, string_view b) { return a == sv(b.data, b.len); }
 export bool operator!=(StringView a, string_view b) { return a != sv(b.data, b.len); }
 
+// ===== manual owning string (explicit clone/destroy; no compiler hooks) =====
+
+export struct String {
+    char* data;
+    usize len;
+    usize cap;
+
+    static String new(StringView s) {
+        usize need = s.len + 1;
+        if (need < 1) need = 1;
+        char* data = (char*)malloc(need);
+        if (data == nullptr) { return (String){nullptr, 0, 0}; }
+        if (s.len > 0 && s.data != nullptr) {
+            memcpy(data, s.data, s.len);
+        }
+        data[s.len] = 0;
+        return (String){data, s.len, need};
+    }
+
+    static String new(const char* s) { return String::new(sv(s)); }
+
+    static String adopt(char* data, usize len, usize cap) {
+        return (String){data, len, cap};
+    }
+
+    void destroy() {
+        if (this->data != nullptr) { free(this->data); }
+        this->data = nullptr;
+        this->len = 0;
+        this->cap = 0;
+    }
+
+    String clone() { return String::new(this->view()); }
+
+    void append(StringView s) {
+        if (s.len == 0) return;
+        usize need = this->len + s.len + 1;
+        char* src = (char*)s.data;
+        bool alias = this->data != nullptr && src >= this->data
+                     && src < this->data + this->cap;
+        char* tmp = nullptr;
+        if (alias) {
+            tmp = (char*)malloc(s.len);
+            if (tmp == nullptr) return;
+            memcpy(tmp, src, s.len);
+            src = tmp;
+        }
+        if (need > this->cap) {
+            usize nc = this->cap == 0 ? 8 : this->cap;
+            while (nc < need) { nc = nc * 2; }
+            char* np = (char*)realloc(this->data, nc);
+            if (np == nullptr) {
+                if (tmp != nullptr) free(tmp);
+                return;
+            }
+            this->data = np;
+            this->cap = nc;
+        }
+        memmove(this->data + this->len, src, s.len);
+        this->len = this->len + s.len;
+        this->data[this->len] = 0;
+        if (tmp != nullptr) free(tmp);
+    }
+
+    void push(char c) {
+        char buf[1];
+        buf[0] = c;
+        StringView one;
+        one.data = &buf[0];
+        one.len = 1;
+        this->append(one);
+    }
+
+    StringView view() { return (StringView){this->data, this->len}; }
+    char* c_str() { return this->data; }
+    usize capacity() { return this->cap; }
+    char& operator[](usize i) { return this->data[i]; }
+    char[] chars() { return slice_from(this->data, this->len); }
+
+    StringView sub(usize begin, usize end) {
+        if (begin > end || end > this->len) {
+            panic("string.sub: out of bounds");
+        }
+        return (StringView){this->data + begin, end - begin};
+    }
+
+    isize find(StringView needle) {
+        StringView v;
+        v.data = this->data;
+        v.len = this->len;
+        return v.find(needle);
+    }
+
+    isize rfind(StringView needle) {
+        StringView v;
+        v.data = this->data;
+        v.len = this->len;
+        return v.rfind(needle);
+    }
+
+    char char_at(usize i) {
+        StringView v;
+        v.data = this->data;
+        v.len = this->len;
+        return v.char_at(i);
+    }
+
+    usize char_len_at(usize i) {
+        StringView v;
+        v.data = this->data;
+        v.len = this->len;
+        return v.char_len_at(i);
+    }
+
+    usize char_count() {
+        StringView v;
+        v.data = this->data;
+        v.len = this->len;
+        return v.char_count();
+    }
+};
+
 bool valid_utf8_impl(const char* p, usize n) {
     usize i = 0;
     while (i < n) {

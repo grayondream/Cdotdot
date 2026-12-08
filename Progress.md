@@ -2084,3 +2084,11 @@
 - `sv_checked` 带 UTF-8 校验（拒绝 overlong/surrogate/越界）。
 - 测试：`tests/e2e/test_std_string_manual.cpp`（preloadImports 保证导出类型先于 importer 解析）；覆盖空视图、UTF-8、chars range-for、非法序列/越界 panic 编译路径。
 - 验证：聚焦 6/6；全量 **2215/2215** 通过。
+
+## 2026-12-08 Task 4: 库 String（手动所有权）
+
+- `libs/std/string.cdd` 新增 `String`（普通 struct，data/len/cap）；`String::new`/`adopt`/`destroy`/`clone`/`append`/`push`/`view`/`c_str`/`capacity`/`operator[]`/`chars` 与转发方法。
+- 所有权：赋值/传参浅拷贝；`clone()` 深拷贝；`destroy()` 幂等；`append` 处理自别名与 realloc 失败；无自动清理/深拷贝。
+- 语言限制裁定：CDD 不支持重载实例方法，`append` 只保留 `StringView` 形参（调用点用 `sv(...)`/`view()`）；自类型局部变量用复合字面量返回规避不完整类型。
+- 测试：`test_std_string_manual.cpp` 增加 StringBasics/Clone/ShallowCopy/SelfAppend/NoImplicitCString。
+- 验证：聚焦 5/5；全量 **2220/2220** 通过。
