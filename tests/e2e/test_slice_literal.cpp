@@ -206,14 +206,3 @@ TEST_F(SliceLiteralE2E, StoreSliceLiteralToGlobalRejected) {
     )", "sl_global_store.cdd"));
 }
 
-TEST_F(SliceLiteralE2E, StringElementDeepCopyWithString) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string a = string.new("hi");
-            string[] s = {a};
-            if (s.len != 1) { return 1; }
-            if (s[0].len() != 2) { return 2; }
-            return 0;
-        }
-    )", "sl_string_elem.cdd"), 0);
-}

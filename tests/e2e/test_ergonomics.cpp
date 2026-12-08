@@ -147,34 +147,6 @@ TEST_F(ErgonomicsE2E, StringLiteralDoesNotImplicitlyBecomeMutableCharPtr) {
         "int32 main() { char* p = \"abc\"; return p[0]; }"));
 }
 
-TEST_F(ErgonomicsE2E, StringViewExplicitDataAndCastWork) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string_view v = "abc";
-            const char* ro = v;
-            if (ro[0] != 'a') return 1;
-            const char* d = v.data;
-            if (d[1] != 'b') return 2;
-            char* p = (char*)v;
-            if (p[2] != 'c') return 3;
-            const char* lit = "hello";
-            if (lit[0] != 'h') return 4;
-            string s = string.new("hi");
-            char* q = s.data;
-            if (q[0] != 'h') return 5;
-            const char* r = s.data;
-            if (r[1] != 'i') return 6;
-            return 0;
-        }
-    )"), 0);
-}
-
-TEST_F(ErgonomicsE2E, LocalStringIsReleasedAtScopeExit) {
-    EXPECT_NE(compileIR(
-        "int32 main() { string s = string.new(\"x\"); return 0; }")
-        .find("call void @free"), std::string::npos);
-}
-
 TEST_F(ErgonomicsE2E, AutoStoresCapturedClosure) {
     EXPECT_EQ(runSource(R"(
         int32 main() {
@@ -226,26 +198,3 @@ TEST_F(ErgonomicsE2E, AutoWithoutInitializerFails) {
     EXPECT_FALSE(compiles("int32 main() { auto x; return 0; }"));
 }
 
-TEST_F(ErgonomicsE2E, SequencePropertiesAndRange) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            int32 a[4] = {10, 20, 30, 40};
-            if (a.len != 4 || a.len() != 4) return 1;
-            string_view v = "abcd";
-            if (v.len != 4 || v.len() != 4) return 2;
-            if (v.char_count != 4 || v.char_count() != 4) return 3;
-            string s = string.new("abcd");
-            if (s.len != 4 || s.len() != 4) return 4;
-            if (s.capacity < 4 || s.capacity() < 4) return 5;
-            if (s.data == nullptr || s.data[0] != 'a') return 6;
-            if (v.data == nullptr || v.data[0] != 'a') return 7;
-            string_view mid = v[1:3];
-            if (mid.len != 2 || mid[0] != 'b' || mid[1] != 'c') return 8;
-            int32[] sl = a[1:3];
-            if (sl.len != 2 || sl[0] != 20 || sl[1] != 30) return 9;
-            string_view sm = s[1:3];
-            if (sm.len != 2 || sm[0] != 'b' || sm[1] != 'c') return 10;
-            return 0;
-        }
-    )"), 0);
-}

@@ -200,10 +200,8 @@ private:
     bool tryAnalyzeAssertCall(CallExprAST& node);
     bool tryAnalyzePanicCall(CallExprAST& node);
     bool tryAnalyzeStrFromCCall(CallExprAST& node);
-    // P1-06 (FMT-01/02): builtin str methods and the static `string.new`.
-    bool tryAnalyzeStringStaticCall(MethodCallExprAST& node);
+    // P1-06 (FMT-01): builtin str methods.
     void analyzeStrMethod(MethodCallExprAST& node, Type* objType);
-    void analyzeStringMethod(MethodCallExprAST& node, Type* objType);
     void analyzeOptionalMethod(MethodCallExprAST& node, Type* objType);
     void analyzeResultMethod(MethodCallExprAST& node, Type* objType);
     bool lowerToString(CallExprAST& node, size_t argIndex, Type* argType);

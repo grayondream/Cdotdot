@@ -54,7 +54,6 @@ std::string unqualifiedTypeName(const Type* type) {
         case TypeKind::Float64: return "float64";
         case TypeKind::Float128: return "float128";
         case TypeKind::Str: return "string_view";
-        case TypeKind::String: return "string";
         case TypeKind::Auto: return "auto";
         case TypeKind::Decltype: return "decltype(...)";
         case TypeKind::Struct:
@@ -228,9 +227,6 @@ Type* cloneType(const Type* type) {
         }
         case TypeKind::Str:
             clone = new StrType();
-            break;
-        case TypeKind::String:
-            clone = new StringType();
             break;
         case TypeKind::TypeVar:
             clone = new TypeVarType(static_cast<const TypeVarType*>(type)->name);

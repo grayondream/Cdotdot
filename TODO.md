@@ -1,3 +1,4 @@
+> **进度快照（2026-12-08，string-as-library Task 9）**：内建 `string` 已从编译器删除（`TypeKind::String`/`StringType`/自动拷贝清理/`string.new` 全部移除）；全量 **2147/2147**，`all_features` 输出 `ALL FEATURES OK`。
 > **进度快照（2026-12-08，string-as-library Task 7-8）**：`format` 已返回库 `String`（`string_adopt` 工厂），e2e format 覆盖迁移到 `test_format_library.cpp`；`examples/all_features.cdd` 迁到 `StringView`/`String`/`std::split` 并保持 `ALL FEATURES OK`。全量 **2214/2214** 通过。
 > **进度快照（2026-12-08，string-as-library Task 1-6）**：编译器只保留字面量的迁移进行中——已加入 `slice_from`/`slice_data`、char-view 打印、库 `StringView`/`String`/`std::split`；标准库与 `test_std_string_lib`/`test_std_system`/`test_std_text` 已迁移到临时库类型。修复了模块间接导入导出类型的加载顺序（imported module 先于 importer 解析）。全量 **2223/2223** 通过；`all_features` 输出 `ALL FEATURES OK`。
 # CDD 1.0 详细待办（工程 backlog）

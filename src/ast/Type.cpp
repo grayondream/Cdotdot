@@ -310,13 +310,6 @@ StrType* TypeContext::getStrType() {
     return static_cast<StrType*>(m_types[TypeKind::Str]);
 }
 
-StringType* TypeContext::getStringType() {
-    if (m_types.find(TypeKind::String) == m_types.end()) {
-        m_types[TypeKind::String] = new StringType();
-    }
-    return static_cast<StringType*>(m_types[TypeKind::String]);
-}
-
 // CT-07: `FieldInfo` — { string_view name; usize offset; usize size; }.
 StructType* TypeContext::getFieldInfoType() {
     auto& tc = TypeContext::instance();

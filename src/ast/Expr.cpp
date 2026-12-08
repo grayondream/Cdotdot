@@ -16,7 +16,6 @@
 
 // P1-06: builtin str/string lowering (defined at file bottom).
 static llvm::Value* codegenBuiltinMethod(CodegenContext& ctx, MethodCallExprAST& node);
-static llvm::Value* codegenStringMethod(CodegenContext& ctx, MethodCallExprAST& node);
 static llvm::Value* codegenStrFromC(CodegenContext& ctx, CallExprAST& node);
 // CT-07: compile_time reflection lowering (defined at file bottom).
 static llvm::Value* codegenReflection(CodegenContext& ctx, MethodCallExprAST& node);
@@ -28,50 +27,6 @@ static Type* stripTypedefsT12(Type* t) {
     while (t && t->kind == TypeKind::Typedef)
         t = static_cast<TypedefType*>(t)->aliasedType;
     return t;
-}
-
-// I4 (D6): string 按值形参——活值实参深拷贝到临时后传值（形参独立缓冲，
-// callee destroy 不影响调用方）；新鲜实参（string.new / 返回 string 的调用）
-// 直接传（移动）。判定与拷贝 helper 供三处实参组装共用。
-static bool isStringType(Type* t) {
-    t = stripTypedefsT12(t);
-    return t && t->kind == TypeKind::String;
-}
-
-static llvm::Value* emitStringArgCopy(CodegenContext& ctx, llvm::Value* argVal,
-                                      Type* paramType) {
-    auto& builder = ctx.getBuilder();
-    llvm::Type* llvmTy = ctx.getLLVMType(paramType);
-    llvm::Value* tmp = ctx.createEntryAlloca(llvmTy, "strarg");
-    auto savedIP = builder.saveIP();
-    llvm::Function* copyFn = ctx.getStringCopyFn();
-    builder.restoreIP(savedIP);
-    builder.CreateCall(copyFn, {tmp, argVal});
-    return builder.CreateLoad(llvmTy, tmp, "strarg.v");
-}
-
-// By-value aggregates with owning string fields need the same caller-side
-// deep copy as `string`: otherwise callee destroy/mutation frees the caller's
-// buffer.
-static bool isOwningAggregateParam(CodegenContext& ctx, Type* t) {
-    t = stripTypedefsT12(t);
-    if (!t) return false;
-    if (t->kind != TypeKind::Struct && t->kind != TypeKind::Class &&
-        t->kind != TypeKind::Array && t->kind != TypeKind::Optional &&
-        t->kind != TypeKind::Result) {
-        return false;
-    }
-    return ctx.aggregateHasStringField(t);
-}
-
-static llvm::Value* emitAggregateArgCopy(CodegenContext& ctx,
-                                         llvm::Value* argVal,
-                                         Type* paramType) {
-    auto& builder = ctx.getBuilder();
-    llvm::Type* llvmTy = ctx.getLLVMType(paramType);
-    llvm::Value* tmp = ctx.createEntryAlloca(llvmTy, "aggarg");
-    ctx.emitAggregateStringCopy(tmp, argVal, paramType, /*assign=*/false);
-    return builder.CreateLoad(llvmTy, tmp, "aggarg.v");
 }
 
 // TYP-12: strip typedefs, then report whether the value is an array being
@@ -1739,14 +1694,6 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
             } else if (!pt && resolvedVarArg) {
                 argVal = promoteVarArg(ctx, argVal, args[i]->type);
             }
-            // I4 (D6): string 按值形参（间接调用路径）——活值实参深拷贝。
-            if (pt && isStringType(pt) &&
-                !ctx.isFreshStringValue(*args[i])) {
-                argVal = emitStringArgCopy(ctx, argVal, pt);
-            } else if (pt && !isReferenceType(pt) &&
-                       isOwningAggregateParam(ctx, pt)) {
-                argVal = emitAggregateArgCopy(ctx, argVal, pt);
-            }
             argsV.push_back(argVal);
         }
 
@@ -1816,15 +1763,6 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
         } else if (calleeFn->isVarArg()) {
             // C default argument promotions for the variadic tail.
             argVal = promoteVarArg(ctx, argVal, args[i]->type);
-        }
-        // I4 (D6): string 按值形参——活值实参深拷贝（形参独立缓冲，callee
-        // destroy 不影响调用方）；新鲜实参直接传（移动）。
-        if (paramType && isStringType(paramType) &&
-            !ctx.isFreshStringValue(*args[i])) {
-            argVal = emitStringArgCopy(ctx, argVal, paramType);
-        } else if (paramType && !isReferenceType(paramType) &&
-                   isOwningAggregateParam(ctx, paramType)) {
-            argVal = emitAggregateArgCopy(ctx, argVal, paramType);
         }
         argsV.push_back(argVal);
     }
@@ -2020,14 +1958,6 @@ llvm::Value* MethodCallExprAST::codegen(CodegenContext& ctx) {
                                        ctx.getLLVMType(paramType));
             }
         }
-        // I4 (D6): string 按值形参（方法调用路径）——活值实参深拷贝。
-        if (paramType && isStringType(paramType) &&
-            !ctx.isFreshStringValue(*args[i])) {
-            argVal = emitStringArgCopy(ctx, argVal, paramType);
-        } else if (paramType && !isReferenceType(paramType) &&
-                   isOwningAggregateParam(ctx, paramType)) {
-            argVal = emitAggregateArgCopy(ctx, argVal, paramType);
-        }
         argsV.push_back(argVal);
     }
 
@@ -2206,51 +2136,6 @@ llvm::Value* AssignmentExprAST::codegen(CodegenContext& ctx) {
                                      : builder.CreateAShr(loadedLhs, result, "rshiftassign");
                 break;
             default: break;
-        }
-    }
-
-    // I4 (D7): string 赋值——活值深拷贝 / 新鲜值移动，旧缓冲自动释放，
-    // 消除 I4「值拷贝别名双 free」。替代下方 :1334 的裸 store。
-    {
-        Type* lt = stripTypedefsT12(lhs->type);
-        if (lt && lt->kind == TypeKind::String && op == AssignOp::Assign) {
-            if (ctx.isFreshStringValue(*rhs)) {
-                // 新鲜值（string.new / 返回 string 的调用）→ 移动：free 旧缓冲
-                // （null 守卫，防御未初始化/零化局部）后裸 store。
-                llvm::Function* func = builder.GetInsertBlock()->getParent();
-                llvm::BasicBlock* freeBB = llvm::BasicBlock::Create(
-                    ctx.getContext(), "asn.free", func);
-                llvm::BasicBlock* storeBB = llvm::BasicBlock::Create(
-                    ctx.getContext(), "asn.store", func);
-                llvm::Value* dstVal = ctx.loadValue(lhsVal, lhs->type);
-                llvm::Value* oldPtr = builder.CreateExtractValue(dstVal, 0, "asn.oldptr");
-                llvm::Value* nullPtr = llvm::Constant::getNullValue(oldPtr->getType());
-                builder.CreateCondBr(builder.CreateICmpNE(oldPtr, nullPtr, "asn.hasold?"),
-                                     freeBB, storeBB);
-                builder.SetInsertPoint(freeBB);
-                auto freeFn = ctx.getModule().getOrInsertFunction(
-                    "free", llvm::FunctionType::get(
-                        llvm::Type::getVoidTy(ctx.getContext()), {oldPtr->getType()}, false));
-                builder.CreateCall(freeFn, {oldPtr});
-                builder.CreateBr(storeBB);
-                builder.SetInsertPoint(storeBB);
-                ctx.storeValue(lhsVal, result, lhs->type);
-            } else {
-                // 活值 → 深拷贝赋值（自赋值守卫 + free 旧缓冲 + 拷贝）。
-                auto savedIP = builder.saveIP();
-                llvm::Function* assignFn = ctx.getStringAssignFn();
-                builder.restoreIP(savedIP);
-                builder.CreateCall(assignFn, {lhsVal, result});
-            }
-            return result;
-        }
-        // I4 (D7): 聚合含 string 字段 → 字段感知赋值（string 字段 free 旧 + 拷贝）。
-        if (lt && op == AssignOp::Assign &&
-            (lt->kind == TypeKind::Struct || lt->kind == TypeKind::Class ||
-             lt->kind == TypeKind::Optional || lt->kind == TypeKind::Result) &&
-            ctx.aggregateHasStringField(lt)) {
-            ctx.emitAggregateStringCopy(lhsVal, result, lt, /*assign=*/true);
-            return result;
         }
     }
 
@@ -2669,11 +2554,6 @@ llvm::Value* ArrayAccessExprAST::codegen(CodegenContext& ctx) {
         if (array->isLValue) arrVal = ctx.loadValue(arrVal, arrType);
         if (st->elementType) elemTy = ctx.getLLVMType(st->elementType);
         arrVal = ctx.getBuilder().CreateExtractValue(arrVal, {0}, "slice.ptr");
-    } else if (arrType && arrType->kind == TypeKind::String) {
-        // P1-06 (FMT-02): load the {ptr, len, cap} header, index its buffer.
-        if (array->isLValue) arrVal = ctx.loadValue(arrVal, arrType);
-        elemTy = llvm::Type::getInt8Ty(ctx.getContext());
-        arrVal = ctx.getBuilder().CreateExtractValue(arrVal, {0}, "string.ptr");
     } else if (arrType && arrType->kind == TypeKind::Str) {
         // P1-06 (FMT-01): load the {ptr, len} header, index its buffer.
         if (array->isLValue) arrVal = ctx.loadValue(arrVal, arrType);
@@ -2699,7 +2579,7 @@ llvm::Value* RangeExprAST::codegen(CodegenContext& ctx) {
     Type* elemType = nullptr;
     bool stringLike = false;
 
-    if (objType->kind == TypeKind::Str || objType->kind == TypeKind::String) {
+    if (objType->kind == TypeKind::Str) {
         llvm::Value* v = object->codegen(ctx);
         if (!v) return nullptr;
         if (object->isLValue) v = readLValue(ctx, *object, v);
@@ -2921,24 +2801,17 @@ llvm::Value* MemberAccessExprAST::codegen(CodegenContext& ctx) {
                 llvm::Type::getInt64Ty(ctx.getContext()),
                 static_cast<ArrayType*>(st)->size);
         }
-        if (st && (st->kind == TypeKind::Str || st->kind == TypeKind::String)) {
-            bool isString = st->kind == TypeKind::String;
-            if (memberName == "len" || memberName == "capacity" ||
-                memberName == "char_count" || memberName == "data") {
+        if (st && st->kind == TypeKind::Str) {
+            if (memberName == "len" || memberName == "char_count" ||
+                memberName == "data") {
                 llvm::Value* v = object->codegen(ctx);
                 if (!v) return nullptr;
                 if (object->isLValue) v = readLValue(ctx, *object, v);
                 auto& builder = ctx.getBuilder();
                 if (memberName == "data")
-                    return builder.CreateExtractValue(v, 0,
-                        isString ? "string.data" : "str.data");
+                    return builder.CreateExtractValue(v, 0, "str.data");
                 if (memberName == "len")
-                    return builder.CreateExtractValue(v, 1,
-                        isString ? "string.len" : "str.len");
-                if (memberName == "capacity")
-                    return builder.CreateExtractValue(v, 2, "string.cap");
-                // char_count: UTF-8 code-point scan (builder may be hijacked
-                // while synthesizing the helper).
+                    return builder.CreateExtractValue(v, 1, "str.len");
                 auto savedIP = builder.saveIP();
                 llvm::Function* cntFn = ctx.getUtf8CharCountFn();
                 builder.restoreIP(savedIP);
@@ -3657,15 +3530,6 @@ static llvm::Value* codegenBuiltinMethod(CodegenContext& ctx, MethodCallExprAST&
             Type* nArg = node.args[0]->type;
             while (nArg && nArg->kind == TypeKind::Typedef)
                 nArg = static_cast<TypedefType*>(nArg)->aliasedType;
-            if (nArg && nArg->kind == TypeKind::String) {
-                // Project {ptr, len, cap} to the str view.
-                llvm::Value* sv = llvm::Constant::getNullValue(
-                    ctx.getLLVMType(TypeContext::instance().getStrType()));
-                sv = builder.CreateInsertValue(
-                    sv, builder.CreateExtractValue(nv, 0, "n.ptr"), {0});
-                nv = builder.CreateInsertValue(
-                    sv, builder.CreateExtractValue(nv, 1, "n.len"), {1});
-            }
             llvm::Value* nptr = builder.CreateExtractValue(nv, 0, "n.sptr");
             llvm::Value* nlen = builder.CreateExtractValue(nv, 1, "n.slen");
             return builder.CreateCall(findFn, {ptr, len, nptr, nlen},
@@ -3805,263 +3669,12 @@ static llvm::Value* codegenBuiltinMethod(CodegenContext& ctx, MethodCallExprAST&
             builder.SetInsertPoint(okBB);
             return value;
         }
-        case BuiltinMethod::StringNew:
-        case BuiltinMethod::StringDestroy:
-        case BuiltinMethod::StringAppend:
-        case BuiltinMethod::StringPush:
-        case BuiltinMethod::StringLen:
-        case BuiltinMethod::StringCapacity:
-        case BuiltinMethod::StringData:
-        case BuiltinMethod::StringCharCount:
-            return codegenStringMethod(ctx, node);
         case BuiltinMethod::None:
             break;
     }
     return nullptr;
 }
 
-// ===== P1-06 (FMT-02): string memory/mutation lowering =====
-// Mutating methods take the receiver's ADDRESS: an lvalue object already
-// codegens to its storage address; an rvalue (e.g. `string.new("ab")`) is
-// materialized into a temporary alloca first so chains keep working.
-
-// Receiver address for a string method call.
-static llvm::Value* builtinObjectAddr(CodegenContext& ctx, MethodCallExprAST& node) {
-    auto& builder = ctx.getBuilder();
-    llvm::Value* objVal = node.object->codegen(ctx);
-    if (!objVal) return nullptr;
-    if (node.object->isLValue) return objVal; // already the storage address
-    llvm::Type* strTy = objVal->getType();
-    llvm::Value* tmp = builder.CreateAlloca(strTy, nullptr, "string.tmp");
-    builder.CreateStore(objVal, tmp);
-    return tmp;
-}
-
-// str-typed argument value for append/new (String -> str projected here).
-static llvm::Value* builtinStrArg(CodegenContext& ctx, ExprAST* arg) {
-    auto& builder = ctx.getBuilder();
-    llvm::Value* v = arg->codegen(ctx);
-    if (!v) return nullptr;
-    if (arg->isLValue) v = readLValue(ctx, *arg, v);
-    Type* t = arg->type;
-    while (t && t->kind == TypeKind::Typedef)
-        t = static_cast<TypedefType*>(t)->aliasedType;
-    if (t && t->kind == TypeKind::String) {
-        llvm::Value* ptr = builder.CreateExtractValue(v, 0, "arg.ptr");
-        llvm::Value* len = builder.CreateExtractValue(v, 1, "arg.len");
-        llvm::Value* sv = llvm::Constant::getNullValue(
-            ctx.getLLVMType(TypeContext::instance().getStrType()));
-        sv = builder.CreateInsertValue(sv, ptr, {0});
-        return builder.CreateInsertValue(sv, len, {1});
-    }
-    return v;
-}
-
-static llvm::FunctionCallee declareLibcFn(CodegenContext& ctx, const char* name,
-                                          llvm::Type* ret, llvm::ArrayRef<llvm::Type*> params) {
-    llvm::LLVMContext& c = ctx.getContext();
-    return ctx.getModule().getOrInsertFunction(
-        name, llvm::FunctionType::get(ret, params, false));
-}
-
-static llvm::Value* codegenStringMethod(CodegenContext& ctx, MethodCallExprAST& node) {
-    auto& builder = ctx.getBuilder();
-    llvm::LLVMContext& c = ctx.getContext();
-    auto* i64Ty = llvm::Type::getInt64Ty(c);
-    auto* i8Ty = llvm::Type::getInt8Ty(c);
-    auto* ptrTy = llvm::PointerType::get(c, 0);
-    auto* strLLVM = ctx.getLLVMType(TypeContext::instance().getStringType());
-
-    switch (node.builtinMethod) {
-        case BuiltinMethod::StringLen: {
-            llvm::Value* addr = builtinObjectAddr(ctx, node);
-            if (!addr) return nullptr;
-            llvm::Value* v = builder.CreateLoad(strLLVM, addr, "string.v");
-            return builder.CreateExtractValue(v, 1, "string.len");
-        }
-        case BuiltinMethod::StringCapacity: {
-            llvm::Value* addr = builtinObjectAddr(ctx, node);
-            if (!addr) return nullptr;
-            llvm::Value* v = builder.CreateLoad(strLLVM, addr, "string.v");
-            return builder.CreateExtractValue(v, 2, "string.cap");
-        }
-        case BuiltinMethod::StringData: {
-            llvm::Value* addr = builtinObjectAddr(ctx, node);
-            if (!addr) return nullptr;
-            llvm::Value* v = builder.CreateLoad(strLLVM, addr, "string.v");
-            return builder.CreateExtractValue(v, 0, "string.data");
-        }
-        case BuiltinMethod::StringCharCount: {
-            llvm::Value* addr = builtinObjectAddr(ctx, node);
-            if (!addr) return nullptr;
-            llvm::Value* v = builder.CreateLoad(strLLVM, addr, "string.v");
-            llvm::Value* ptr = builder.CreateExtractValue(v, 0, "string.ptr");
-            llvm::Value* len = builder.CreateExtractValue(v, 1, "string.len");
-            auto savedIP = builder.saveIP();
-            llvm::Function* cntFn = ctx.getUtf8CharCountFn();
-            builder.restoreIP(savedIP);
-            return builder.CreateCall(cntFn, {ptr, len}, "string.chars");
-        }
-        case BuiltinMethod::StringNew: {
-            // cap = max(len + 1, 1); the extra byte is the C terminator that
-            // makes string.data safe to hand to libc APIs.
-            auto savedIP = builder.saveIP();
-            auto mallocFn = declareLibcFn(ctx, "malloc", ptrTy, {i64Ty});
-            auto memcpyFn = declareLibcFn(ctx, "memcpy", ptrTy, {ptrTy, ptrTy, i64Ty});
-            builder.restoreIP(savedIP);
-            llvm::Value* s = builtinStrArg(ctx, node.args[0].get());
-            if (!s) return nullptr;
-            llvm::Value* sptr = builder.CreateExtractValue(s, 0, "new.sptr");
-            llvm::Value* slen = builder.CreateExtractValue(s, 1, "new.slen");
-            llvm::Value* one = llvm::ConstantInt::get(i64Ty, 1);
-            llvm::Value* cap = builder.CreateAdd(slen, one, "new.len1");
-            cap = builder.CreateSelect(
-                builder.CreateICmpUGT(cap, one, "new.gt1"), cap, one, "new.cap");
-            llvm::Value* ptr = builder.CreateCall(mallocFn, {cap}, "new.ptr");
-            builder.CreateCall(memcpyFn, {ptr, sptr, slen});
-            llvm::Value* end = builder.CreateGEP(i8Ty, ptr, slen, "new.end");
-            builder.CreateStore(llvm::ConstantInt::get(i8Ty, 0), end);
-            llvm::Value* v = llvm::Constant::getNullValue(strLLVM);
-            v = builder.CreateInsertValue(v, ptr, {0});
-            v = builder.CreateInsertValue(v, slen, {1});
-            return builder.CreateInsertValue(v, cap, {2});
-        }
-        case BuiltinMethod::StringDestroy: {
-            auto savedIP = builder.saveIP();
-            auto freeFn = declareLibcFn(ctx, "free", llvm::Type::getVoidTy(c), {ptrTy});
-            builder.restoreIP(savedIP);
-            llvm::Value* addr = builtinObjectAddr(ctx, node);
-            if (!addr) return nullptr;
-            llvm::Value* v = builder.CreateLoad(strLLVM, addr, "destroy.v");
-            llvm::Value* ptr = builder.CreateExtractValue(v, 0, "destroy.ptr");
-            builder.CreateCall(freeFn, {ptr});
-            // Zero the header: a second destroy frees null (harmless) and
-            // len()/capacity() observe the destruction.
-            builder.CreateStore(llvm::Constant::getNullValue(strLLVM), addr);
-            return llvm::Constant::getNullValue(llvm::Type::getInt32Ty(c));
-        }
-        case BuiltinMethod::StringAppend: {
-            auto savedIP = builder.saveIP();
-            auto reallocFn = declareLibcFn(ctx, "realloc", ptrTy, {ptrTy, i64Ty});
-            auto memmoveFn = declareLibcFn(ctx, "memmove", ptrTy, {ptrTy, ptrTy, i64Ty});
-            builder.restoreIP(savedIP);
-            llvm::Value* addr = builtinObjectAddr(ctx, node);
-            if (!addr) return nullptr;
-            llvm::Value* s = builtinStrArg(ctx, node.args[0].get());
-            if (!s) return nullptr;
-            llvm::Value* v = builder.CreateLoad(strLLVM, addr, "append.v");
-            llvm::Value* ptr = builder.CreateExtractValue(v, 0, "append.ptr");
-            llvm::Value* len = builder.CreateExtractValue(v, 1, "append.len");
-            llvm::Value* cap = builder.CreateExtractValue(v, 2, "append.cap");
-            llvm::Value* sptr = builder.CreateExtractValue(s, 0, "append.sptr");
-            llvm::Value* slen = builder.CreateExtractValue(s, 1, "append.slen");
-            llvm::Value* need = builder.CreateAdd(len, slen, "append.need");
-            // Reserve one byte for the implicit NUL terminator (libc interop).
-            llvm::Value* need1 = builder.CreateAdd(
-                need, llvm::ConstantInt::get(i64Ty, 1), "append.need1");
-
-            llvm::Function* fn = builder.GetInsertBlock()->getParent();
-            llvm::BasicBlock* growBB = llvm::BasicBlock::Create(c, "append.grow", fn);
-            llvm::BasicBlock* mergeBB = llvm::BasicBlock::Create(c, "append.merge", fn);
-            llvm::Value* mustGrow = builder.CreateICmpUGT(need1, cap, "append.grow?");
-            llvm::BasicBlock* condBB = builder.GetInsertBlock();
-            builder.CreateCondBr(mustGrow, growBB, mergeBB);
-
-            builder.SetInsertPoint(growBB);
-            llvm::Value* doubled = builder.CreateMul(cap, llvm::ConstantInt::get(i64Ty, 2), "append.dbl");
-            llvm::Value* grown = builder.CreateSelect(
-                builder.CreateICmpUGT(doubled, need1, "append.dbl?"), doubled, need1, "append.cap2");
-            llvm::Value* rptr = builder.CreateCall(reallocFn, {ptr, grown}, "append.rptr");
-            builder.CreateBr(mergeBB);
-
-            builder.SetInsertPoint(mergeBB);
-            llvm::PHINode* ptr2 = builder.CreatePHI(ptrTy, 2, "append.ptr2");
-            llvm::PHINode* cap2 = builder.CreatePHI(i64Ty, 2, "append.cap2");
-            ptr2->addIncoming(ptr, condBB);
-            cap2->addIncoming(cap, condBB);
-            ptr2->addIncoming(rptr, growBB);
-            cap2->addIncoming(grown, growBB);
-
-            llvm::Value* dst = builder.CreateGEP(i8Ty, ptr2, len, "append.dst");
-            // 终审 I3: the source view may alias the receiver's own buffer
-            // (`s.append(s)`, or any view into it). After a moving realloc
-            // the old pointer is dangling — re-project a self-aliased source
-            // onto the (content-preserving) realloc result, and use memmove
-            // for the (now possible) overlap with dst.
-            llvm::Value* capEnd = builder.CreateGEP(i8Ty, ptr, cap, "append.cepend");
-            llvm::Value* selfAlias = builder.CreateAnd(
-                builder.CreateICmpUGE(sptr, ptr, "append.alias1"),
-                builder.CreateICmpULT(sptr, capEnd, "append.alias2"), "append.alias");
-            llvm::Value* src = builder.CreateSelect(selfAlias, ptr2, sptr, "append.src");
-            builder.CreateCall(memmoveFn, {dst, src, slen});
-            llvm::Value* end = builder.CreateGEP(i8Ty, ptr2, need, "append.end");
-            builder.CreateStore(llvm::ConstantInt::get(i8Ty, 0), end);
-            llvm::Value* v2 = llvm::Constant::getNullValue(strLLVM);
-            v2 = builder.CreateInsertValue(v2, ptr2, {0});
-            v2 = builder.CreateInsertValue(v2, need, {1});
-            v2 = builder.CreateInsertValue(v2, cap2, {2});
-            builder.CreateStore(v2, addr);
-            return llvm::Constant::getNullValue(llvm::Type::getInt32Ty(c));
-        }
-        case BuiltinMethod::StringPush: {
-            auto savedIP = builder.saveIP();
-            auto reallocFn = declareLibcFn(ctx, "realloc", ptrTy, {ptrTy, i64Ty});
-            builder.restoreIP(savedIP);
-            llvm::Value* addr = builtinObjectAddr(ctx, node);
-            if (!addr) return nullptr;
-            llvm::Value* ch = node.args[0]->codegen(ctx);
-            if (!ch) return nullptr;
-            if (node.args[0]->isLValue) ch = readLValue(ctx, *node.args[0], ch);
-            ch = builder.CreateSExtOrTrunc(ch, i8Ty, "push.c8");
-
-            llvm::Value* v = builder.CreateLoad(strLLVM, addr, "push.v");
-            llvm::Value* ptr = builder.CreateExtractValue(v, 0, "push.ptr");
-            llvm::Value* len = builder.CreateExtractValue(v, 1, "push.len");
-            llvm::Value* cap = builder.CreateExtractValue(v, 2, "push.cap");
-            llvm::Value* need = builder.CreateAdd(len, llvm::ConstantInt::get(i64Ty, 1), "push.need");
-            llvm::Value* need1 = builder.CreateAdd(
-                need, llvm::ConstantInt::get(i64Ty, 1), "push.need1");
-
-            llvm::Function* fn = builder.GetInsertBlock()->getParent();
-            llvm::BasicBlock* growBB = llvm::BasicBlock::Create(c, "push.grow", fn);
-            llvm::BasicBlock* mergeBB = llvm::BasicBlock::Create(c, "push.merge", fn);
-            llvm::Value* mustGrow = builder.CreateICmpUGT(need1, cap, "push.grow?");
-            llvm::BasicBlock* condBB = builder.GetInsertBlock();
-            builder.CreateCondBr(mustGrow, growBB, mergeBB);
-
-            builder.SetInsertPoint(growBB);
-            llvm::Value* doubled = builder.CreateMul(cap, llvm::ConstantInt::get(i64Ty, 2), "push.dbl");
-            llvm::Value* grown = builder.CreateSelect(
-                builder.CreateICmpUGT(doubled, need1, "push.dbl?"), doubled, need1, "push.cap2");
-            llvm::Value* rptr = builder.CreateCall(reallocFn, {ptr, grown}, "push.rptr");
-            builder.CreateBr(mergeBB);
-
-            builder.SetInsertPoint(mergeBB);
-            llvm::PHINode* ptr2 = builder.CreatePHI(ptrTy, 2, "push.ptr2");
-            llvm::PHINode* cap2 = builder.CreatePHI(i64Ty, 2, "push.cap2");
-            ptr2->addIncoming(ptr, condBB);
-            cap2->addIncoming(cap, condBB);
-            ptr2->addIncoming(rptr, growBB);
-            cap2->addIncoming(grown, growBB);
-
-            llvm::Value* dst = builder.CreateGEP(i8Ty, ptr2, len, "push.dst");
-            builder.CreateStore(ch, dst);
-            llvm::Value* end = builder.CreateGEP(i8Ty, ptr2, need, "push.end");
-            builder.CreateStore(llvm::ConstantInt::get(i8Ty, 0), end);
-            llvm::Value* v2 = llvm::Constant::getNullValue(strLLVM);
-            v2 = builder.CreateInsertValue(v2, ptr2, {0});
-            v2 = builder.CreateInsertValue(v2, need, {1});
-            v2 = builder.CreateInsertValue(v2, cap2, {2});
-            builder.CreateStore(v2, addr);
-            return llvm::Constant::getNullValue(llvm::Type::getInt32Ty(c));
-        }
-        default:
-            return nullptr;
-    }
-}
-
-// P1-06 (FMT-04): str_from_c — strlen over the buffer (or an identity view
-// for a str argument), assembled into the canonical `str` struct.
 static llvm::Value* codegenStrFromC(CodegenContext& ctx, CallExprAST& node) {
     auto& builder = ctx.getBuilder();
     llvm::LLVMContext& c = ctx.getContext();

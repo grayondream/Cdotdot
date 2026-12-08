@@ -2118,3 +2118,11 @@
 - `examples/all_features.cdd` 迁到 `StringView`/`String`/`std::split`/库 `format`，保持 `ALL FEATURES OK`。
 - `SemanticAnalyzerTest.BuiltinFormat*` 改用本地最小 `String`/`string_adopt` prelude，保持诊断覆盖。
 - 验证：format 聚焦 12/12；all_features OK；全量 **2214/2214** 通过。
+
+## 2026-12-08 Task 9: 删除内建 string
+
+- 删除 `TypeKind::String`、`StringType`、`TypeContext::getStringType`，以及 parser/sema/codegen/CT/print/mangle/typeutils 的全部内建 string 逻辑。
+- 删除自动深拷贝、自动 cleanup、`cdd.string.copy/assign`、aggregate string 特判、`string.new` 内建与 string 属性/下标/range-for。
+- 测试收口：删除 `test_string_ownership.cpp` 与所有“自动拷贝/自动清理/字符串切片”用例；保留/迁移为 `test_std_string_manual.cpp` + 格式测试 + 库 API 测试。
+- 修复删除过程中 range-for 丢失 body 的回归（`StdStringManualTest` 暴露）。
+- 验证：全量 **2147/2147**；all_features `ALL FEATURES OK`。

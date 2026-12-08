@@ -251,7 +251,7 @@ bool charViewFieldIndices(Type* type, int& dataIndex, int& lenIndex) {
     if (!type) return false;
 
     // Builtin byte views already have the canonical {data, len, ...} layout.
-    if (type->kind == TypeKind::Str || type->kind == TypeKind::String) {
+    if (type->kind == TypeKind::Str) {
         dataIndex = 0;
         lenIndex = 1;
         return true;
@@ -311,8 +311,6 @@ bool builtinPrintKind(Type* type, PrintArgKind& outKind) {
         case TypeKind::Float128: outKind = PrintArgKind::Float;   return true;
         case TypeKind::Enum:    outKind = PrintArgKind::Int32;   return true;
         case TypeKind::Str:     outKind = PrintArgKind::Str;     return true;
-        // P1-09: `string` projects to its str view for print/format.
-        case TypeKind::String:  outKind = PrintArgKind::Str;     return true;
         case TypeKind::Struct:
         case TypeKind::Class: {
             int di = -1, li = -1;

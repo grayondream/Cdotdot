@@ -508,15 +508,6 @@ enum class BuiltinMethod {
     StrCharCountProp,
     // Review 2.2: method alias for array/slice `.len`.
     SequenceLen,
-    // string dynamic
-    StringNew,
-    StringDestroy,
-    StringAppend,
-    StringPush,
-    StringLen,
-    StringCapacity,
-    StringData,
-    StringCharCount,
     // Review 2.4: Optional/Result unpacking methods.
     OptionalIsSome,
     OptionalIsNone,

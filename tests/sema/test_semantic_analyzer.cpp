@@ -539,7 +539,7 @@ TEST_F(SemanticAnalyzerTest, ConstexprFunctionWithNonLiteralParameter) {
     auto body = std::make_unique<CompoundStmtAST>(std::move(bodyStmts));
 
     std::vector<std::unique_ptr<ParamDeclAST>> params;
-    params.push_back(std::make_unique<ParamDeclAST>("s", typeCtx->getStringType()));
+    params.push_back(std::make_unique<ParamDeclAST>("s", typeCtx->getSliceType(typeCtx->getInt32())));
 
     std::vector<std::unique_ptr<DeclAST>> decls;
     decls.push_back(std::make_unique<FunctionDeclAST>(
@@ -2268,26 +2268,6 @@ TEST_F(SemanticAnalyzerTest, StrFromCAcceptsCharPointer) {
 }
 
 // P1-06 / T4: no implicit heap allocation into `string` (DEC-20).
-TEST_F(SemanticAnalyzerTest, StringNoImplicitAllocation) {
-    auto check = [&](const std::string& src, const std::string& needle) {
-        Lexer lexer("t.c", src);
-        auto tokens = lexer.tokenize();
-        Parser parser(tokens);
-        auto ast = parser.parse();
-        ASSERT_NE(ast, nullptr);
-        SemanticAnalyzer analyzer;
-        analyzer.analyze(*ast);
-        bool found = false;
-        for (const auto& d : analyzer.getErrors()) {
-            if (d.message.find(needle) != std::string::npos) found = true;
-        }
-        EXPECT_TRUE(found) << "missing '" << needle << "' for: " << src;
-    };
-    check("int32 main() { string s = \"a\"; return 0; }", "string.new");
-    check("int32 main() { char* p; string s = p; return 0; }", "string.new");
-}
-
-// P1-06 / T5 (FMT-04): UTF-8 validation at the literal point (E2015).
 TEST_F(SemanticAnalyzerTest, Utf8LiteralValidation) {
     auto e2015 = [&](const std::string& src) {
         Lexer lexer("t.c", src);
@@ -2338,7 +2318,6 @@ TEST_F(SemanticAnalyzerTest, TypeNamesRemainUsableAsIdentifiers) {
     EXPECT_TRUE(analyzeFullyOk("int32 main() { int32 str = 1; return str; }"));
     EXPECT_TRUE(analyzeFullyOk("int32 main() { int32 string_view = 1; return string_view; }"));
     EXPECT_TRUE(analyzeFullyOk("int32 main() { int32 string = 1; return string; }"));
-    EXPECT_TRUE(analyzeFullyOk("string_view g = \"x\"; int32 main() { string l = string.new(\"y\"); return 0; }"));
 }
 
 // P1-06 / T6: the empty literal is a valid (zero-length) str.

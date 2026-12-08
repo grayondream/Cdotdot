@@ -285,28 +285,6 @@ TEST(QualifierConstMethods, ConstMethodCannotWriteField) {
     )"), "const"));
 }
 
-TEST(QualifierBuiltins, ConstStringRejectsAppend) {
-    EXPECT_TRUE(hasError(analyzeSource(R"(
-        int32 main() {
-            string s = string.new("a");
-            const string cs = s;
-            cs.append("b");
-            return 0;
-        }
-    )"), "const"));
-}
-
-TEST(QualifierBuiltins, ConstStringDataIsConstCharPointer) {
-    EXPECT_TRUE(hasError(analyzeSource(R"(
-        int32 main() {
-            string s = string.new("a");
-            const string cs = s;
-            char* p = cs.data();
-            return 0;
-        }
-    )"), "const"));
-}
-
 TEST(QualifierBuiltins, SliceOfConstElementsRejectsWrite) {
     EXPECT_TRUE(hasError(analyzeSource(R"(
         int32 main() {
@@ -517,21 +495,3 @@ TEST(QualifierTemplate, ConstInTemplateArgumentsIsDistinct) {
     )"), "distinct"));
 }
 
-TEST(QualifierBuiltins, ConstStringDataPropertyIsConst) {
-    EXPECT_TRUE(hasError(analyzeSource(R"(
-        int32 main() {
-            string s = string.new("a");
-            const string cs = s;
-            char* p = cs.data;
-            return 0;
-        }
-    )"), "const"));
-    EXPECT_TRUE(analyzeSource(R"(
-        int32 main() {
-            string s = string.new("a");
-            const string cs = s;
-            const char* p = cs.data;
-            return p[0] == 'a' ? 0 : 1;
-        }
-    )").errors.empty());
-}

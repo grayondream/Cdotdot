@@ -102,45 +102,6 @@ llvm::Value* ReturnStmtAST::codegen(CodegenContext& ctx) {
     llvm::Function* func = ctx.getBuilder().GetInsertBlock()->getParent();
     if (func) {
         v = ctx.castValue(v, valType, func->getReturnType());
-        // I4 (D6): string 返回值——新鲜调用直接返回（移动，零拷贝）；
-        // 局部/形参标识符 → 移动（置零源存储，返回值独占缓冲）；
-        // 其余（字段访问/三元/全局）→ stringCopy 到临时再返回（源仍拥有）。
-        Type* rt = valType;
-        while (rt && rt->kind == TypeKind::Typedef)
-            rt = static_cast<TypedefType*>(rt)->aliasedType;
-        if (rt && rt->kind == TypeKind::String &&
-            ctx.getLLVMType(rt) == func->getReturnType() &&
-            !ctx.isFreshStringValue(*value)) {
-            auto& builder = ctx.getBuilder();
-            llvm::Value* srcAddr = nullptr;
-            bool sourceIsReference = false;
-            if (auto* varExpr = dynamic_cast<VariableExprAST*>(value.get())) {
-                srcAddr = ctx.lookupVariableAddr(varExpr->name);
-                if (Symbol* sym = ctx.currentScope()->lookup(varExpr->name)) {
-                    sourceIsReference = isReferenceType(sym->type);
-                }
-            }
-            // Only a direct non-reference local/parameter of exactly the
-            // return type can be moved. A reference variable's alloca holds a
-            // pointer, not a string header; storing the header there corrupts
-            // the stack and aliases the referent.
-            auto* srcAlloca = srcAddr ? llvm::dyn_cast<llvm::AllocaInst>(srcAddr) : nullptr;
-            if (srcAlloca && !sourceIsReference &&
-                srcAlloca->getAllocatedType() == func->getReturnType()) {
-                // 移动局部/形参：源存储清零，返回值独占缓冲。
-                builder.CreateStore(
-                    llvm::Constant::getNullValue(func->getReturnType()), srcAddr);
-            } else {
-                // 拷贝到临时再返回。
-                llvm::Value* tmp = builder.CreateAlloca(
-                    func->getReturnType(), nullptr, "strret");
-                auto savedIP = builder.saveIP();
-                llvm::Function* copyFn = ctx.getStringCopyFn();
-                builder.restoreIP(savedIP);
-                builder.CreateCall(copyFn, {tmp, v});
-                v = builder.CreateLoad(func->getReturnType(), tmp, "strret.v");
-            }
-        }
     }
     // Run all deferred calls (innermost scope first) before leaving the function.
     ctx.emitAllDefers();
@@ -302,7 +263,7 @@ llvm::Value* RangeForStmtAST::codegen(CodegenContext& ctx) {
 
     llvm::Value* basePtr = nullptr;
     llvm::Value* len = nullptr;
-    if (rt->kind == TypeKind::Str || rt->kind == TypeKind::String) {
+    if (rt->kind == TypeKind::Str) {
         llvm::Value* v = range->codegen(ctx);
         if (!v) return nullptr;
         if (range->isLValue) v = ctx.readLValueValue(*range, v);
@@ -373,7 +334,6 @@ llvm::Value* RangeForStmtAST::codegen(CodegenContext& ctx) {
     }
     llvm::Value* elemPtr = builder.CreateGEP(elemLLVM, basePtr, curIdx,
                                              "rangefor.elem");
-    bool needsStringCleanup = false;
     if (isReferenceType(varType)) {
         builder.CreateStore(elemPtr, varAlloca);
     } else {
@@ -387,41 +347,10 @@ llvm::Value* RangeForStmtAST::codegen(CodegenContext& ctx) {
             ctx.popScope();
             return nullptr;
         }
-        if (varStripped && varStripped->kind == TypeKind::String) {
-            auto savedIP = builder.saveIP();
-            llvm::Function* copyFn = ctx.getStringCopyFn();
-            builder.restoreIP(savedIP);
-            builder.CreateCall(copyFn, {varAlloca, elemVal});
-            needsStringCleanup = true;
-        } else if (varStripped &&
-                   (varStripped->kind == TypeKind::Struct ||
-                    varStripped->kind == TypeKind::Class ||
-                    varStripped->kind == TypeKind::Optional ||
-                    varStripped->kind == TypeKind::Result) &&
-                   ctx.aggregateHasStringField(varStripped)) {
-            ctx.emitAggregateStringCopy(varAlloca, elemVal, varStripped,
-                                        /*assign=*/false);
-            needsStringCleanup = true;
-        } else {
-            builder.CreateStore(elemVal, varAlloca);
-        }
+        builder.CreateStore(elemVal, varAlloca);
     }
 
-    // The iteration variable is created afresh each iteration. For owning
-    // strings, release the previous iteration's value through a per-iteration
-    // defer scope; break/continue/return route through the same cleanup path.
-    if (needsStringCleanup) {
-        ctx.pushDeferScope();
-        ctx.addStringCleanup(varAlloca, varType);
-    }
     body->codegen(ctx);
-    if (needsStringCleanup) {
-        if (builder.GetInsertBlock()->getTerminator()) {
-            ctx.discardDeferScope();
-        } else {
-            ctx.popDeferScope();
-        }
-    }
     if (!builder.GetInsertBlock()->getTerminator()) {
         builder.CreateBr(incBB);
     }

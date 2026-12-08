@@ -594,18 +594,6 @@ llvm::Type* CompileTimeEvaluator::toLLVMType(Type* t) {
                               "str");
             break;
         }
-        case TypeKind::String: {
-            // P1-06 (FMT-02): {ptr, len, capacity}，size_of(string) = 24
-            // （string 本身不参与 constexpr，但 size_of 布局查询合法）。
-            auto* st = llvm::StructType::getTypeByName(ctx, "string");
-            result = st ? st
-                        : llvm::StructType::create(ctx,
-                              {llvm::PointerType::get(ctx, 0),
-                               llvm::Type::getInt64Ty(ctx),
-                               llvm::Type::getInt64Ty(ctx)},
-                              "string");
-            break;
-        }
         default:
             return nullptr; // Optional/Slice 等未支持布局——诊断路径
     }
@@ -640,7 +628,6 @@ Type* CompileTimeEvaluator::builtinTypeByName(const std::string& name) {
     if (name == "float32") return tc.getFloat32();
     if (name == "float64") return tc.getFloat64();
     if (name == "float128") return tc.getFloat128();
-    if (name == "string") return tc.getStringType();
     if (name == "string_view") return tc.getStrType();
     if (name == "FieldInfo") return tc.getFieldInfoType();
     if (name == "Attribute") return tc.getAttributeType();
@@ -1166,7 +1153,6 @@ CompileTimeEvaluator::evalTypeQuery(MethodCallExprAST& node, ASTNode& at) {
             case TypeKind::Enum: cv.strVal = "enum"; break;
             case TypeKind::Function: cv.strVal = "function"; break;
             case TypeKind::Str: cv.strVal = "string_view"; break;
-            case TypeKind::String: cv.strVal = "string"; break;
             case TypeKind::Slice: cv.strVal = "slice"; break;
             case TypeKind::Optional: cv.strVal = "optional"; break;
             case TypeKind::Result: cv.strVal = "result"; break;

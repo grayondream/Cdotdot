@@ -95,6 +95,25 @@ static int runSource(const std::string& source, const std::string& filename) {
     return fn();
 }
 
+static std::string compileStringIR(const std::string& source,
+                                   const std::string& filename) {
+    Lexer lexer(filename, source);
+    auto tokens = lexer.tokenize();
+    Parser parser(tokens);
+    auto ast = parser.parse();
+    if (!ast) return "";
+    SemanticAnalyzer analyzer;
+    analyzer.analyze(*ast);
+    if (!analyzer.getErrors().empty()) return "";
+    CodegenContext ctx;
+    ctx.setSourceFile(filename);
+    ast->codegen(ctx);
+    std::string ir;
+    llvm::raw_string_ostream os(ir);
+    ctx.getModule().print(os, nullptr);
+    return ir;
+}
+
 // ---- T2: 字面量 = str，基础互操作 ----
 
 TEST_F(StringE2E, LiteralToCharPointer) {
@@ -202,140 +221,6 @@ TEST_F(StringE2E, StrFromCExec) {
 
 // ---- T4: string 内存与方法 ----
 
-TEST_F(StringE2E, NewLenExec) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("hello");
-            if (s.len() != 5) { return 1; }
-            return 0;
-        }
-    )", "str9.cdd"), 0);
-}
-
-TEST_F(StringE2E, AppendExec) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("ab");
-            s.append("cd");
-            if (s.len() != 4) { return 1; }
-            if (s[2] != 'c') { return 2; }
-            return 0;
-        }
-    )", "str10.cdd"), 0);
-}
-
-TEST_F(StringE2E, AppendGrowthExec) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("");
-            int32 i = 0;
-            while (i < 100) {
-                s.append("ab");
-                i = i + 1;
-            }
-            if (s.len() != 200) { return 1; }
-            if (s[198] != 'a' || s[199] != 'b') { return 2; }
-            return 0;
-        }
-    )", "str11.cdd"), 0);
-}
-
-TEST_F(StringE2E, PushExec) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("");
-            s.push('x');
-            s.push('y');
-            s.push('z');
-            if (s.len() != 3) { return 1; }
-            if (s[2] != 'z') { return 2; }
-            return 0;
-        }
-    )", "str12.cdd"), 0);
-}
-
-TEST_F(StringE2E, CapacityExec) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("hi");
-            if (s.capacity() < 2) { return 1; }
-            s.append("abc");
-            if (s.len() != 5) { return 2; }
-            if (s.capacity() < 5) { return 3; }
-            return 0;
-        }
-    )", "str13.cdd"), 0);
-}
-
-TEST_F(StringE2E, DestroyFrees) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("data");
-            s.destroy();
-            if (s.len() != 0) { return 1; }
-            if (s.capacity() != 0) { return 2; }
-            return 0;
-        }
-    )", "str14.cdd"), 0);
-}
-
-TEST_F(StringE2E, StringToStrView) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("ab");
-            string_view v = s;
-            if (v.len() != 2) { return 1; }
-            return 0;
-        }
-    )", "str15.cdd"), 0);
-}
-
-TEST_F(StringE2E, AppendAcceptsString) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string a = string.new("x");
-            string b = string.new("y");
-            a.append(b);
-            if (a.len() != 2) { return 1; }
-            if (a[1] != 'y') { return 2; }
-            return 0;
-        }
-    )", "str16.cdd"), 0);
-}
-
-TEST_F(StringE2E, SubscriptExec) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("abc");
-            if (s[0] != 'a') { return 1; }
-            if (s[1] != 'b') { return 2; }
-            if (s[2] != 'c') { return 3; }
-            return 0;
-        }
-    )", "str17.cdd"), 0);
-}
-
-// P1-06 / T5: str_from_c over a runtime buffer validates UTF-8 and panics on
-// invalid input (E2015's runtime companion). Panic terminates, so we pin the
-// IR shape instead of executing it.
-static std::string compileStringIR(const std::string& source, const std::string& filename) {
-    Lexer lexer(filename, source);
-    auto tokens = lexer.tokenize();
-    Parser parser(tokens);
-    auto ast = parser.parse();
-    if (!ast) return "";
-    SemanticAnalyzer analyzer;
-    analyzer.analyze(*ast);
-    if (!analyzer.getErrors().empty()) return "";
-    CodegenContext ctx;
-    ctx.setSourceFile(filename);
-    ast->codegen(ctx);
-    std::string ir;
-    llvm::raw_string_ostream os(ir);
-    ctx.getModule().print(os, nullptr);
-    return ir;
-}
-
 TEST_F(StringE2E, StrFromCRuntimeValidates) {
     std::string ir = compileStringIR(R"(
         int32 fill(char* buf) {
@@ -373,80 +258,6 @@ TEST_F(StringE2E, StrFromCRuntimeValidExec) {
 
 // ---- T6: 硬化与边界（Review Focus pin）----
 
-TEST_F(StringE2E, DoubleDestroySafe) {
-    // destroy() 清零字段 → 第二次 destroy 走 free(NULL)，不崩。
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("data");
-            s.destroy();
-            s.destroy();
-            if (s.len() != 0) { return 1; }
-            if (s.capacity() != 0) { return 2; }
-            return 0;
-        }
-    )", "str21.cdd"), 0);
-}
-
-TEST_F(StringE2E, DataIsNulTerminatedForLibcInterop) {
-    // string.data is handed to C APIs (getenv/fopen/strlen). Every mutation
-    // path must keep the implicit terminator even though len/cap track bytes.
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("hi");
-            if (s.data[2] != 0) { return 1; }
-            s.append("abc");
-            if (s.data[5] != 0) { return 2; }
-            s.push('!');
-            if (s.data[6] != 0) { return 3; }
-            if (s.data[0] != 'h' || s.data[4] != 'c' || s.data[5] != '!') { return 4; }
-            s.destroy();
-            return 0;
-        }
-    )", "str23.cdd"), 0);
-}
-
-TEST_F(StringE2E, EmptyStringInvariants) {
-    // 空串：len 0、cap >= 1（ptr 保证非空，str→char* 视图安全）。
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("");
-            if (s.len() != 0) { return 1; }
-            if (s.capacity() < 1) { return 2; }
-            const char* p = s;
-            // malloc 不清零：p[0] 内容未定义。不变量 = p 非空（cap>=1 保证）。
-            if (p == nullptr) { return 3; }
-            return 0;
-        }
-    )", "str22.cdd"), 0);
-}
-
-TEST_F(StringE2E, SubscriptCompilesWithoutBoundsCheck) {
-    // DEC-06 未决：不加运行时边界检查。只编译执行合法下标；
-    // 越界行为本测试不执行（结果未定义，DEC-06 落地时另行裁决）。
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("abc");
-            if (s[2] != 'c') { return 1; }
-            return 0;
-        }
-    )", "str23.cdd"), 0);
-}
-
-// 终审 I3（修复轮守卫）：自别名 append —— 源缓冲区可能与接收者相同。
-TEST_F(StringE2E, AppendSelfAlias) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string s = string.new("ab");
-            s.append(s);
-            if (s.len() != 4) { return 1; }
-            if (s[2] != 'a' || s[3] != 'b') { return 2; }
-            return 0;
-        }
-    )", "str24.cdd"), 0);
-}
-
-// ===== P1-09 (STD-10): find/rfind/sub 内建原语 =====
-
 TEST_F(StringE2E, FindRFindExec) {
     EXPECT_EQ(runSource(R"(
         int32 main() {
@@ -476,17 +287,6 @@ TEST_F(StringE2E, SubExec) {
             return 9;
         }
     )", "str20.cdd"), 0);
-}
-
-TEST_F(StringE2E, FindOnStringView) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string src = string.new("xabx");
-            string_view v = src;
-            if (v.find("b") != 2) { return 1; }
-            return 0;
-        }
-    )", "str22.cdd"), 0);
 }
 
 TEST_F(StringE2E, SubBoundsPanicPath) {
@@ -537,21 +337,6 @@ TEST_F(StringE2E, SplitTailEmpty) {
     )", "str25.cdd"), 0);
 }
 
-TEST_F(StringE2E, SplitViewAndDestroy) {
-    EXPECT_EQ(runSource(R"(
-        int32 main() {
-            string src = string.new("x,y");
-            string_view[] parts = split(src, ",");
-            if (parts.len != 2) { return 1; }
-            if (parts[0] == "x") { return 0; }
-            split_destroy(parts);
-            return 0;
-        }
-    )", "str26.cdd"), 0);
-}
-
-// P1-09: && / || 为 C 语义逻辑运算符——判零真值 + 短路求值。
-// （修复前：按位 And/Or，8192 之类高位真值被截断为假、RHS 永远求值。）
 TEST_F(StringE2E, LogicalOpsTruthinessAndShortCircuit) {
     EXPECT_EQ(runSource(R"(
         int32 calls = 0;

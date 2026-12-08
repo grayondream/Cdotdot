@@ -392,14 +392,6 @@ TEST_F(ConstexprContainersTest, RejectsMutableCopyOfConstexprContainer) {
     EXPECT_TRUE(hasErrorContaining(errors, "read-only"));
 }
 
-TEST_F(ConstexprContainersTest, StillRejectsStringConstexprFunction) {
-    auto errors = analyzeWithImports(R"(
-        compile_time string make() { return string.new("x"); }
-        int32 main() { return 0; }
-    )", "ct_string_constexpr.cdd");
-    EXPECT_TRUE(hasErrorContaining(errors, "CT value return type"));
-}
-
 TEST_F(ConstexprContainersTest, VecTableIsReadableAtRuntime) {
     EXPECT_EQ(runWithImports(R"(
         import std.vec;

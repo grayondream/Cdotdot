@@ -199,7 +199,6 @@ std::string signatureTypeToMangled(const Type* type,
         case TypeKind::Float64: return qualifierPrefix(q) + "float64";
         case TypeKind::Float128: return qualifierPrefix(q) + "float128";
         case TypeKind::Str: return qualifierPrefix(q) + "str";
-        case TypeKind::String: return qualifierPrefix(q) + "string";
         case TypeKind::Slice:
             return signatureTypeToMangled(
                        static_cast<const SliceType*>(type)->elementType) +

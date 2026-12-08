@@ -105,21 +105,7 @@ static void emitFieldItemImpl(CodegenContext& ctx, ExprAST& item, Type* ftype,
     Type* fr = ftype;
     while (fr && fr->kind == TypeKind::Typedef)
         fr = static_cast<TypedefType*>(fr)->aliasedType;
-    // I4 (D7): brace-init string 字段活值深拷贝（新鲜值直接 store）。
-    if (fr && fr->kind == TypeKind::String &&
-        !ctx.isFreshStringValue(item)) {
-        llvm::Value* v = item.codegen(ctx);
-        if (v) {
-            v = readLValue(ctx, item, v);
-            v = ctx.castValue(v, item.type, ctx.getLLVMType(ftype));
-            auto savedIP = ctx.getBuilder().saveIP();
-            llvm::Function* copyFn = ctx.getStringCopyFn();
-            ctx.getBuilder().restoreIP(savedIP);
-            ctx.getBuilder().CreateCall(copyFn, {fptr, v});
-        }
-    } else {
-        storeScalarInitializer(ctx, fptr, ctx.getLLVMType(ftype), item, ftype);
-    }
+    storeScalarInitializer(ctx, fptr, ctx.getLLVMType(ftype), item, ftype);
 }
 
 void emitAggregateInitializer(CodegenContext& ctx, llvm::Value* dest,
@@ -1364,12 +1350,8 @@ llvm::Value* VarDeclAST::codegen(CodegenContext& ctx) {
         Type* st = stripTypedefs(type);
         if (st && !initExpr && !isCompileTime) {
             bool needZero = st->kind == TypeKind::Slice ||
-                            st->kind == TypeKind::String ||
                             st->kind == TypeKind::Optional ||
-                            st->kind == TypeKind::Result ||
-                            ((st->kind == TypeKind::Struct || st->kind == TypeKind::Class ||
-                              st->kind == TypeKind::Array || st->kind == TypeKind::Union) &&
-                             ctx.aggregateHasStringField(st));
+                            st->kind == TypeKind::Result;
             if (needZero) {
                 ctx.storeValue(alloca, llvm::Constant::getNullValue(llvmType), type);
             }
@@ -1440,44 +1422,12 @@ llvm::Value* VarDeclAST::codegen(CodegenContext& ctx) {
                             static_cast<ArrayType*>(it), initVal);
                     }
                 }
-                // I4 (D2): string 初始化——活值深拷贝 / 新鲜值移动。
-                // 类型为 string（剥 Typedef）且非 constexpr、非 initList 时：
-                //   fresh（string.new / 返回 string 的调用 rvalue）→ 直接 store（移动）；
-                //   其余（变量/字段/三元等活值）→ stringCopy 深拷贝到 alloca，
-                //   跳过裸 store（copy 已写三字段）——`string t = s;` 后 s/t 独立。
-                Type* strType = stripTypedefs(type);
-                if (strType && strType->kind == TypeKind::String && !isCompileTime &&
-                    !ctx.isFreshStringValue(*initExpr)) {
-                    auto savedIP = ctx.getBuilder().saveIP();
-                    llvm::Function* copyFn = ctx.getStringCopyFn();
-                    ctx.getBuilder().restoreIP(savedIP);
-                    ctx.getBuilder().CreateCall(copyFn, {alloca, initVal});
-                } else if (strType && !isCompileTime &&
-                           (strType->kind == TypeKind::Struct ||
-                            strType->kind == TypeKind::Class ||
-                            strType->kind == TypeKind::Optional ||
-                            strType->kind == TypeKind::Result) &&
-                           ctx.aggregateHasStringField(strType)) {
-                    // I4 (D7): 聚合含 string 字段 → 字段感知深拷贝
-                    //（`struct S y = x;` 后 x/y 字段各自独立）。
-                    ctx.emitAggregateStringCopy(alloca, initVal, strType,
-                                                /*assign=*/false);
-                } else {
-                    ctx.storeValue(alloca, initVal, type);
-                }
+                ctx.storeValue(alloca, initVal, type);
             }
         }
         } // if (!sliceLiteralInit)
     }
     ctx.declareVariable(name, alloca, type);
-
-    // Review 2.5: local owning strings are released at lexical scope exit.
-    // `destroy()` remains valid and idempotent (it zeroes the header).
-    {
-        Type* cleanupTy = stripTypedefs(type);
-        if (cleanupTy && cleanupTy->kind == TypeKind::String)
-            ctx.addStringCleanup(alloca, type);
-    }
 
     if (!sourceFile.empty()) {
         ctx.emitVariableDebug(alloca, name, type, sourceLine);
@@ -1781,11 +1731,6 @@ llvm::Value* ArrayDeclAST::codegen(CodegenContext& ctx) {
             ArrayType astArray(elementType, effectiveSize);
             ctx.storeValue(alloca, initVal, &astArray);
         }
-    } else if (ctx.aggregateHasStringField(elementType)) {
-        // Uninitialized local arrays of owning elements must not expose
-        // garbage string headers to assignment/destroy paths.
-        ArrayType astArray(elementType, effectiveSize);
-        ctx.storeValue(alloca, llvm::Constant::getNullValue(arrType), &astArray);
     }
 
     ctx.declareVariable(name, alloca, elementType);

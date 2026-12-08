@@ -703,19 +703,6 @@ TEST_F(SyntaxGapsE2E, ClassicForWithTernaryIsNotRangeFor) {
     )", "sg21_classic_for_ternary.cdd"), 0);
 }
 
-TEST_F(SyntaxGapsE2E, RangeForOwningStringByValueCopiesAndCleans) {
-    EXPECT_EQ(runSyntaxSource(R"(
-        int32 main() {
-            string a[2] = { string.new("a"), string.new("b") };
-            int32 sum = 0;
-            for (string s : a) {
-                sum = sum + s.len;
-            }
-            return sum - 2;
-        }
-    )", "sg21_range_for_owning_string.cdd"), 0);
-}
-
 TEST_F(SyntaxGapsE2E, RangeForInsideCapturingLambda) {
     EXPECT_EQ(runSyntaxSource(R"(
         int32 main() {

@@ -549,16 +549,12 @@ bool SemanticAnalyzer::typesCompatible(Type* left, Type* right) const {
     // with an uninitialized length field (final review C1). The reverse
     // direction falls through to the final `return false`.
     if (isConstCharPointer(left) &&
-        (right->kind == TypeKind::Str || right->kind == TypeKind::String))
+        (right->kind == TypeKind::Str))
         return true;
     if (left->kind == TypeKind::Str && right->kind == TypeKind::Str)
         return true;
     // P1-06 (FMT-02): string -> str is an implicit (non-owning) view;
     // str -> string is NOT implicit (use string.new).
-    if (left->kind == TypeKind::Str && right->kind == TypeKind::String)
-        return true;
-    if (left->kind == TypeKind::String && right->kind == TypeKind::String)
-        return true;
     // PAR-12 (TYP-19 落点): 聚合是名义类型——struct/class/union 同 kind 必须
     // 名字相同；派生→基（INH-04 切片）是唯一隐式跨聚合兼容。两次独立的
     // 匿名定义名字不同 → 比较/三元/返回/初始化/实参互斥（C 语义）。
@@ -644,7 +640,6 @@ std::string SemanticAnalyzer::typeToString(Type* type) const {
         case TypeKind::Result:
             return qualifiedTypeToString(type);
         case TypeKind::Str: return "string_view";
-        case TypeKind::String: return "string";
         case TypeKind::Auto: return "auto";
         case TypeKind::Decltype: return "decltype(...)";
         case TypeKind::Pointer: {
@@ -786,8 +781,7 @@ Type* SemanticAnalyzer::checkBinaryTypes(BinaryOp op, Type* left, Type* right, E
                 };
                 Type* ls = stripT(left);
                 Type* rs = stripT(right);
-                if (ls->kind == TypeKind::String || rs->kind == TypeKind::String ||
-                    (ls->kind == TypeKind::Str) != (rs->kind == TypeKind::Str)) {
+                if ((ls->kind == TypeKind::Str) != (rs->kind == TypeKind::Str)) {
                     emitError("comparison of incompatible types: '" + typeToString(left) + "' and '"
                         + typeToString(right) + "' with '" + binaryOpToString(op) + "'", node);
                     return nullptr;
@@ -1084,26 +1078,8 @@ Type* SemanticAnalyzer::checkAssignmentTypes(Type* lhs, Type* rhs, ExprAST& node
     // P1-06 (FMT-03): str -> char* implicit byte view (drops the UTF-8
     // guarantee and the length); char* -> str is NOT implicit (use
     // str_from_c). Targets of type str are same-kind (above).
-    if (isConstCharPointer(lhsS) &&
-        (rhsS->kind == TypeKind::Str || rhsS->kind == TypeKind::String))
+    if (isConstCharPointer(lhsS) && rhsS->kind == TypeKind::Str)
         return lhsRaw;
-    // P1-06 (FMT-02): string -> str implicit view. The reverse direction is
-    // rejected below with the DEC-20 guidance (string.new).
-    if (lhsS->kind == TypeKind::Str && rhsS->kind == TypeKind::String)
-        return lhsRaw;
-
-    // P1-06 (DEC-20): no implicit heap allocation — str/char* values do not
-    // become `string`; construction is explicit.
-    if (lhsS->kind == TypeKind::String &&
-        (rhsS->kind == TypeKind::Str ||
-         (rhsS->kind == TypeKind::Pointer && rhsS->base &&
-          rhsS->base->kind == TypeKind::Char))) {
-        emitError(DiagnosticCode::SemIncompatibleAssignment,
-                  "incompatible types in assignment: cannot assign '" +
-                      typeToString(rhs) + "' to 'string' implicitly; construct explicitly with string.new(...)",
-                  node);
-        return nullptr;
-    }
 
     emitError(DiagnosticCode::SemIncompatibleAssignment,
               "incompatible types in assignment: cannot assign '" + typeToString(rhs) +
@@ -4273,7 +4249,6 @@ bool SemanticAnalyzer::isAtomicAggregateType(Type* type) {
         case TypeKind::Str:
         case TypeKind::Slice:
             return true;
-        case TypeKind::String:
         case TypeKind::Function:
         case TypeKind::Void:
             return false;
@@ -4683,8 +4658,8 @@ bool SemanticAnalyzer::tryAnalyzeFormatCall(CallExprAST& node) {
     const bool fmtIsCharView =
         charViewFieldIndices(stripped, fmtDataIdx, fmtLenIdx);
     if (!stripped ||
-        (stripped->kind != TypeKind::Str && stripped->kind != TypeKind::String &&
-         !isPointerOrArray(stripped) && !fmtIsCharView)) {
+        (stripped->kind != TypeKind::Str && !isPointerOrArray(stripped) &&
+         !fmtIsCharView)) {
         emitError("the format argument to 'format' must be a string or char view",
                   node);
         return true;
@@ -4793,7 +4768,7 @@ bool SemanticAnalyzer::tryAnalyzeSplitCall(CallExprAST& node) {
         Type* elem = sliceTy->elementType;
         while (elem && elem->kind == TypeKind::Typedef)
             elem = static_cast<TypedefType*>(elem)->aliasedType;
-        if (!elem || (elem->kind != TypeKind::Str && elem->kind != TypeKind::String)) {
+        if (!elem || elem->kind != TypeKind::Str) {
             emitError("'split_destroy' requires a []string_view value", node);
             return true;
         }
@@ -4815,7 +4790,7 @@ bool SemanticAnalyzer::tryAnalyzeSplitCall(CallExprAST& node) {
     const auto isStrLike = [](Type* t) {
         while (t && t->kind == TypeKind::Typedef)
             t = static_cast<TypedefType*>(t)->aliasedType;
-        return t && (t->kind == TypeKind::Str || t->kind == TypeKind::String);
+        return t && t->kind == TypeKind::Str;
     };
     for (size_t k = 0; k < 2; ++k) {
         Type* argType = getExprType(*node.args[k]);
@@ -4996,43 +4971,6 @@ bool SemanticAnalyzer::tryAnalyzeStrFromCCall(CallExprAST& node) {
     return true;
 }
 
-// P1-06 (FMT-02): static `string.new(str)` constructor — `string` is a type
-// name, not a variable, so the receiver must be detected before ordinary
-// object resolution reports an undeclared identifier.
-bool SemanticAnalyzer::tryAnalyzeStringStaticCall(MethodCallExprAST& node) {
-    auto* objVar = dynamic_cast<VariableExprAST*>(node.object.get());
-    if (!objVar || objVar->name != "string") return false;
-    // A user-visible symbol named `string` shadows the builtin (defensive;
-    // type names are not declarable as variables since the retype).
-    if (currentScope && currentScope->lookup("string")) return false;
-
-    node.isLValue = false;
-    if (node.methodName != "new") {
-        emitError("unknown static method 'string." + node.methodName + "'", node);
-        node.type = nullptr;
-        return true;
-    }
-    if (node.args.size() != 1) {
-        emitError("'string.new' takes exactly one string_view argument", node);
-        node.type = nullptr;
-        return true;
-    }
-    Type* argType = getExprType(*node.args[0]);
-    if (!argType) return true; // already reported
-    Type* t = argType;
-    while (t && t->kind == TypeKind::Typedef) {
-        t = static_cast<TypedefType*>(t)->aliasedType;
-    }
-    if (!t || t->kind != TypeKind::Str) {
-        emitError("'string.new' requires a string_view argument; use str_from_c for char* buffers", node);
-        node.type = nullptr;
-        return true;
-    }
-    node.builtinMethod = BuiltinMethod::StringNew;
-    node.type = typeCtx->getStringType();
-    return true;
-}
-
 // P1-06 (FMT-01): str builtin methods. len/char_count/char_len_at yield
 // usize; char_at yields the raw byte (no codepoint-boundary validation,
 // DEC-06 policy).
@@ -5093,7 +5031,7 @@ void SemanticAnalyzer::analyzeStrMethod(MethodCallExprAST& node, Type* objType) 
         const auto isStrLike = [](Type* t) {
             while (t && t->kind == TypeKind::Typedef)
                 t = static_cast<TypedefType*>(t)->aliasedType;
-            return t && (t->kind == TypeKind::Str || t->kind == TypeKind::String);
+            return t && t->kind == TypeKind::Str;
         };
         if (argTypes.size() != 1 || !isStrLike(argTypes[0])) {
             emitError("'" + name + "()' requires exactly one string_view argument", node);
@@ -5117,104 +5055,6 @@ void SemanticAnalyzer::analyzeStrMethod(MethodCallExprAST& node, Type* objType) 
         return;
     }
     emitError("no member named '" + name + "' in string_view", node);
-    node.type = nullptr;
-}
-
-// P1-06 (FMT-02): string instance methods. Mutating methods (append/push/
-// destroy) require an addressable receiver at codegen; sema records the
-// signatures only.
-void SemanticAnalyzer::analyzeStringMethod(MethodCallExprAST& node, Type* objType) {
-    node.isLValue = false;
-    const std::string& name = node.methodName;
-    Type* strippedObject = stripTypedef(objType);
-    const bool objectIsConst = strippedObject && strippedObject->isConst;
-    auto rejectMutating = [&]() {
-        if (!objectIsConst) return false;
-        emitError("cannot call mutating method '" + name +
-                      "' on a const string",
-                  node);
-        node.type = nullptr;
-        return true;
-    };
-
-    std::vector<Type*> argTypes;
-    for (auto& arg : node.args) {
-        argTypes.push_back(getExprType(*arg));
-    }
-    for (auto* t : argTypes) {
-        if (!t) {
-            node.type = nullptr; // argument already reported
-            return;
-        }
-    }
-
-    auto isStrLike = [](Type* t) {
-        while (t && t->kind == TypeKind::Typedef)
-            t = static_cast<TypedefType*>(t)->aliasedType;
-        return t && (t->kind == TypeKind::Str || t->kind == TypeKind::String);
-    };
-
-    if (name == "len" || name == "capacity" || name == "char_count") {
-        if (!argTypes.empty()) {
-            emitError("'" + name + "()' takes no arguments", node);
-            node.type = nullptr;
-            return;
-        }
-        if (name == "char_count")
-            node.builtinMethod = BuiltinMethod::StringCharCount;
-        else
-            node.builtinMethod =
-                name == "len" ? BuiltinMethod::StringLen : BuiltinMethod::StringCapacity;
-        node.type = typeCtx->getUSize();
-        return;
-    }
-    if (name == "data") {
-        if (!argTypes.empty()) {
-            emitError("'data()' takes no arguments", node);
-            node.type = nullptr;
-            return;
-        }
-        node.builtinMethod = BuiltinMethod::StringData;
-        Type* charType = objectIsConst
-            ? qualifyTopLevel(typeCtx->getChar(), true, false)
-            : typeCtx->getChar();
-        node.type = new Type(TypeKind::Pointer, charType);
-        return;
-    }
-    if (name == "destroy") {
-        if (rejectMutating()) return;
-        if (!argTypes.empty()) {
-            emitError("'destroy()' takes no arguments", node);
-            node.type = nullptr;
-            return;
-        }
-        node.builtinMethod = BuiltinMethod::StringDestroy;
-        node.type = typeCtx->getVoid();
-        return;
-    }
-    if (name == "append") {
-        if (rejectMutating()) return;
-        if (argTypes.size() != 1 || !isStrLike(argTypes[0])) {
-            emitError("'append()' requires exactly one string_view argument; use str_from_c for char* buffers", node);
-            node.type = nullptr;
-            return;
-        }
-        node.builtinMethod = BuiltinMethod::StringAppend;
-        node.type = typeCtx->getVoid();
-        return;
-    }
-    if (name == "push") {
-        if (rejectMutating()) return;
-        if (argTypes.size() != 1 || !isIntegerType(argTypes[0])) {
-            emitError("'push()' requires exactly one char argument", node);
-            node.type = nullptr;
-            return;
-        }
-        node.builtinMethod = BuiltinMethod::StringPush;
-        node.type = typeCtx->getVoid();
-        return;
-    }
-    emitError("no member named '" + name + "' in string", node);
     node.type = nullptr;
 }
 
@@ -6125,7 +5965,7 @@ void SemanticAnalyzer::visit(CastExprAST& node) {
         // Review 2.5: explicit interop cast from a view/owning string to a
         // raw char pointer. Implicit conversion is restricted separately.
         bool explicitViewToPointer =
-            (from->kind == TypeKind::Str || from->kind == TypeKind::String) &&
+            from->kind == TypeKind::Str &&
             to->kind == TypeKind::Pointer;
         // SG-11: user-defined conversion operator `operator T()`, including
         // one user conversion followed by a standard arithmetic/pointer
@@ -6361,12 +6201,6 @@ void SemanticAnalyzer::visit(ArrayAccessExprAST& node) {
         // TYP-12: subscripting a slice yields an lvalue of the element type.
         // A const slice view does not make its elements const.
         node.type = static_cast<SliceType*>(strippedArray)->elementType;
-    } else if (strippedArray && strippedArray->kind == TypeKind::String) {
-        // P1-06 (FMT-02): subscripting a string yields a byte (char) lvalue;
-        // no bounds check (DEC-06 policy).  A const string exposes const bytes.
-        node.type = qualifyMemberLValue(typeCtx->getChar(),
-                                        strippedArray->isConst,
-                                        strippedArray->isVolatile);
     } else if (strippedArray && strippedArray->kind == TypeKind::Str) {
         // P1-06 (FMT-01): subscripting a string_view yields a byte (char)
         // lvalue——等价 char_at(i).  A const view is read-only.
@@ -6409,7 +6243,6 @@ void SemanticAnalyzer::visit(RangeExprAST& node) {
     }
     switch (st->kind) {
         case TypeKind::Str:
-        case TypeKind::String:
             node.type = typeCtx->getStrType();
             break;
         case TypeKind::Array:
@@ -6566,26 +6399,6 @@ void SemanticAnalyzer::visit(MemberAccessExprAST& node) {
                 return;
             }
             emitError("no member named '" + node.memberName + "' in string_view", node);
-            node.type = nullptr;
-            node.isLValue = false;
-            return;
-        }
-        if (strippedObj->kind == TypeKind::String) {
-            if (node.memberName == "len" || node.memberName == "capacity" ||
-                node.memberName == "char_count") {
-                node.type = TypeContext::instance().getUSize();
-                node.isLValue = false;
-                return;
-            }
-            if (node.memberName == "data") {
-                Type* charType = qualifyMemberLValue(
-                    TypeContext::instance().getChar(), objectIsConst,
-                    objectIsVolatile);
-                node.type = new Type(TypeKind::Pointer, charType);
-                node.isLValue = false;
-                return;
-            }
-            emitError("no member named '" + node.memberName + "' in string", node);
             node.type = nullptr;
             node.isLValue = false;
             return;
@@ -6840,12 +6653,6 @@ void SemanticAnalyzer::visit(MethodCallExprAST& node) {
         return;
     }
 
-    // P1-06 (FMT-02): static `string.new` — `string` is a type name; detect
-    // before object resolution (mirrors the compile_time chain special case).
-    if (tryAnalyzeStringStaticCall(node)) {
-        return;
-    }
-
     if (isConstexprContainerExpr(node.object.get())) {
         if (isMutatingContainerMethod(node.methodName)) {
             emitError("cannot mutate compile_time container "
@@ -6941,10 +6748,6 @@ void SemanticAnalyzer::visit(MethodCallExprAST& node) {
     // class methods). object is an lvalue/rvalue str expression.
     if (objType->kind == TypeKind::Str) {
         return analyzeStrMethod(node, objType);
-    }
-    // P1-06 (FMT-02): string builtin methods.
-    if (objType->kind == TypeKind::String) {
-        return analyzeStringMethod(node, objType);
     }
 
     auto canonicalClass = [&](Type* type) -> ClassType* {
@@ -8726,7 +8529,6 @@ void SemanticAnalyzer::visit(RangeForStmtAST& node) {
             elem = static_cast<SliceType*>(st)->elementType;
             break;
         case TypeKind::Str:
-        case TypeKind::String:
             elem = typeCtx->getChar();
             break;
         default:
@@ -8850,8 +8652,7 @@ void SemanticAnalyzer::visit(VarDeclAST& node) {
             t = stripTypedef(t);
             if (!t) return true;
             if (ctContainerInfo(t)) return false;
-            if (t->kind == TypeKind::Pointer || t->kind == TypeKind::Union ||
-                t->kind == TypeKind::String) {
+            if (t->kind == TypeKind::Pointer || t->kind == TypeKind::Union) {
                 return true;
             }
             if (t->kind == TypeKind::Array) {
@@ -9301,25 +9102,6 @@ void SemanticAnalyzer::visit(VarDeclAST& node) {
             }
         } else {
             Type* initType = getExprType(*node.initExpr);
-            // P1-06 (DEC-20): a clearer message before the generic mismatch —
-            // str/char* values never become `string` implicitly.
-            {
-                Type* initStripped = initType;
-                while (initStripped && initStripped->kind == TypeKind::Typedef)
-                    initStripped = static_cast<TypedefType*>(initStripped)->aliasedType;
-                Type* varStripped = node.type;
-                while (varStripped && varStripped->kind == TypeKind::Typedef)
-                    varStripped = static_cast<TypedefType*>(varStripped)->aliasedType;
-                if (varStripped && varStripped->kind == TypeKind::String && initStripped &&
-                    (initStripped->kind == TypeKind::Str ||
-                     (initStripped->kind == TypeKind::Pointer && initStripped->base &&
-                      initStripped->base->kind == TypeKind::Char))) {
-                    emitError("cannot initialize 'string' from '" + typeToString(initType) +
-                                  "'; construct explicitly with string.new(...) (DEC-20)",
-                              node);
-                    return;
-                }
-            }
             Type* targetStripped = stripTypedef(node.type);
             if (targetStripped && targetStripped->kind == TypeKind::Pointer &&
                 initType && isIntegerType(initType) &&
@@ -10330,7 +10112,6 @@ void SemanticAnalyzer::visit(UnionDeclAST& node) {
         t = stripTypedef(t);
         if (!t) return false;
         switch (t->kind) {
-            case TypeKind::String: return true;
             case TypeKind::Array:
                 return ownsString(static_cast<ArrayType*>(t)->elementType);
             case TypeKind::Optional:
@@ -10788,8 +10569,7 @@ void SemanticAnalyzer::visit(FunctionDeclAST& node) {
         while (raw && raw->kind == TypeKind::Typedef)
             raw = static_cast<TypedefType*>(raw)->aliasedType;
         return isCtValue(t) ||
-               (raw && (raw->kind == TypeKind::Str ||
-                        raw->kind == TypeKind::String));
+               (raw && raw->kind == TypeKind::Str);
     };
 
     if (node.isCompileTime) {
