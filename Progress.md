@@ -2092,3 +2092,10 @@
 - 语言限制裁定：CDD 不支持重载实例方法，`append` 只保留 `StringView` 形参（调用点用 `sv(...)`/`view()`）；自类型局部变量用复合字面量返回规避不完整类型。
 - 测试：`test_std_string_manual.cpp` 增加 StringBasics/Clone/ShallowCopy/SelfAppend/NoImplicitCString。
 - 验证：聚焦 5/5；全量 **2220/2220** 通过。
+
+## 2026-12-08 Task 5: std::split / std::split_destroy 入栈
+
+- `libs/std/string.cdd` 的 `export namespace std` 新增 `split(StringView,StringView)`、`split(const char*,const char*)`、`split_destroy`。
+- 用 `slice_from` 返回 `StringView[]`，`slice_data` + `free` 释放；空分隔符运行时 panic。
+- 测试：`test_std_string_manual.cpp` 的 SplitLibraryExec / SplitEmptySepCompilesPanic。
+- 验证：聚焦 2/2；全量 **2222/2222** 通过。

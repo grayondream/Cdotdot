@@ -313,6 +313,45 @@ TEST_F(StdStringManualTest, StringNoImplicitCString) {
     EXPECT_TRUE(result.hasErrors);
 }
 
+
+TEST_F(StdStringManualTest, SplitLibraryExec) {
+    EXPECT_EQ(runWithImports(R"(
+        import std.string;
+        int32 main() {
+            StringView[] parts = std::split(sv("a,b,c"), sv(","));
+            if (parts.len != 3) { return 1; }
+            if (parts[0] != sv("a")) { return 2; }
+            if (parts[1] != sv("b")) { return 3; }
+            if (parts[2] != sv("c")) { return 4; }
+            std::split_destroy(parts);
+
+            StringView[] tail = std::split(sv("a,"), sv(","));
+            if (tail.len != 2) { return 5; }
+            if (tail[1].len != 0) { return 6; }
+            std::split_destroy(tail);
+
+            StringView[] noSep = std::split("abc", ",");
+            if (noSep.len != 1) { return 7; }
+            if (noSep[0] != sv("abc")) { return 8; }
+            std::split_destroy(noSep);
+            return 0;
+        }
+    )", "splitlib01.cdd"), 0);
+}
+
+TEST_F(StdStringManualTest, SplitEmptySepCompilesPanic) {
+    std::string ir = compileIRWithImports(R"(
+        import std.string;
+        int32 main() {
+            String e = String::new(sv(""));
+            StringView[] p = std::split(sv("a"), e.view());
+            std::split_destroy(p);
+            return 0;
+        }
+    )", "splitlib_empty.cdd");
+    ASSERT_FALSE(ir.empty());
+}
+
 TEST_F(StdStringManualTest, RejectsLiteralToView) {
     auto result = analyzeWithImports(R"(
         import std.string;

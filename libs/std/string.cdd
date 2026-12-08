@@ -299,6 +299,57 @@ export StringView sv_checked(const char* s) {
 
 export namespace std {
 
+// ----- split (zero-copy views; caller frees the array) -----
+
+StringView[] split(StringView s, StringView sep) {
+    if (sep.len == 0) { panic("split: empty separator"); }
+
+    usize count = 1;
+    usize i = 0;
+    while (i + sep.len <= s.len) {
+        if (s.sub(i, i + sep.len) == sep) {
+            count = count + 1;
+            i = i + sep.len;
+        } else {
+            i = i + 1;
+        }
+    }
+
+    StringView* out = (StringView*)malloc(count * compile_time.size_of(StringView));
+    if (out == nullptr) { return slice_from((StringView*)nullptr, 0); }
+
+    usize part = 0;
+    usize start = 0;
+    i = 0;
+    while (i + sep.len <= s.len) {
+        if (s.sub(i, i + sep.len) == sep) {
+            StringView v;
+            v.data = s.data + start;
+            v.len = i - start;
+            out[part] = v;
+            part = part + 1;
+            i = i + sep.len;
+            start = i;
+        } else {
+            i = i + 1;
+        }
+    }
+    StringView tail;
+    tail.data = s.data + start;
+    tail.len = s.len - start;
+    out[part] = tail;
+    return slice_from(out, count);
+}
+
+StringView[] split(const char* s, const char* sep) {
+    return split(sv(s), sv(sep));
+}
+
+void split_destroy(StringView[] parts) {
+    if (parts.len == 0) return;
+    free((void*)slice_data(parts));
+}
+
 // ----- 谓词 -----
 
 bool contains(string_view s, string_view sub) {
