@@ -2076,3 +2076,11 @@
 - `print`/`println`/`format`/`panic` 支持 char-view；内嵌 NUL 按 len 保留；`panic` 视图消息用 `%.*s`。
 - 测试 `tests/e2e/test_char_view_format.cpp`；更新 `StdModulesTest.PanicEmitsAbortWithLocation` 的 IR 断言。
 - 验证：聚焦 3/3；全量 **2209/2209** 通过。
+
+## 2026-12-08 Task 3: 库 StringView + sv/sv_checked
+
+- `libs/std/string.cdd` 模块根部新增 `StringView`（普通 struct，字段 data/len）与 `sv`/`sv_checked`。
+- 方法：char_count/char_len_at/char_at/sub/find/rfind/operator[]/chars；比较用导出自由 `operator==/!=`（成员 operator 在 rvalue 上不可用）。
+- `sv_checked` 带 UTF-8 校验（拒绝 overlong/surrogate/越界）。
+- 测试：`tests/e2e/test_std_string_manual.cpp`（preloadImports 保证导出类型先于 importer 解析）；覆盖空视图、UTF-8、chars range-for、非法序列/越界 panic 编译路径。
+- 验证：聚焦 6/6；全量 **2215/2215** 通过。

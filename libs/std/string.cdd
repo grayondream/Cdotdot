@@ -9,6 +9,171 @@
 module std.string;
 
 extern int32 isspace(int32 c);
+extern usize strlen(const char* s);
+extern int32 memcmp(const void* a, const void* b, usize n);
+extern void* malloc(usize n);
+extern void* realloc(void* p, usize n);
+extern void free(void* p);
+extern void* memcpy(void* dst, const void* src, usize n);
+extern void* memmove(void* dst, const void* src, usize n);
+
+// ===== manual string_view (library type; compiler only knows "..." ) =====
+
+export struct StringView {
+    const char* data;
+    usize len;
+
+    usize char_count() {
+        usize n = 0;
+        usize i = 0;
+        while (i < this->len) {
+            i = i + this->char_len_at(i);
+            n = n + 1;
+        }
+        return n;
+    }
+
+    usize char_len_at(usize i) {
+        if (i >= this->len) return 0;
+        uint8 b = (uint8)this->data[i];
+        if (b < 0x80) return 1;
+        if ((b & 0xE0) == 0xC0) return 2;
+        if ((b & 0xF0) == 0xE0) return 3;
+        if ((b & 0xF8) == 0xF0) return 4;
+        return 1;
+    }
+
+    char char_at(usize i) {
+        if (i >= this->len) { panic("string_view: index out of bounds"); }
+        return this->data[i];
+    }
+
+    StringView sub(usize begin, usize end) {
+        if (begin > end || end > this->len) {
+            panic("string_view.sub: out of bounds");
+        }
+        return (StringView){ this->data + begin, end - begin };
+    }
+
+    isize find(StringView needle) {
+        if (needle.len == 0) return 0;
+        if (needle.len > this->len) return -1;
+        usize i = 0;
+        while (i + needle.len <= this->len) {
+            if (memcmp(this->data + i, needle.data, needle.len) == 0) {
+                return (isize)i;
+            }
+            i = i + 1;
+        }
+        return -1;
+    }
+
+    isize rfind(StringView needle) {
+        if (needle.len == 0) return (isize)this->len;
+        if (needle.len > this->len) return -1;
+        isize i = (isize)(this->len - needle.len);
+        while (i >= 0) {
+            if (memcmp(this->data + i, needle.data, needle.len) == 0) {
+                return i;
+            }
+            i = i - 1;
+        }
+        return -1;
+    }
+
+    char operator[](usize i) { return this->data[i]; }
+
+    const char[] chars() { return slice_from(this->data, this->len); }
+};
+
+export StringView sv(const char* s) {
+    StringView out;
+    if (s == nullptr) { out.data = nullptr; out.len = 0; return out; }
+    out.data = s;
+    out.len = strlen(s);
+    return out;
+}
+
+export StringView sv(const char* p, usize len) {
+    StringView out;
+    out.data = p;
+    out.len = len;
+    return out;
+}
+
+// Free comparison operators (member operators on a value-returning method
+// would require calling a method on an rvalue aggregate).
+export bool operator==(StringView a, StringView b) {
+    if (a.len != b.len) return false;
+    if (a.len == 0) return true;
+    return memcmp(a.data, b.data, a.len) == 0;
+}
+export bool operator!=(StringView a, StringView b) { return !(a == b); }
+
+// Free comparison overloads keep `v == "literal"` working without putting
+// overloaded methods on the struct (CDD rejects overloaded instance methods).
+export bool operator==(StringView a, const char* b) { return a == sv(b); }
+export bool operator!=(StringView a, const char* b) { return a != sv(b); }
+// Transitional (until the compiler removes builtin string_view): literals are
+// still builtin string_view values during the library migration.
+export bool operator==(StringView a, string_view b) { return a == sv(b.data, b.len); }
+export bool operator!=(StringView a, string_view b) { return a != sv(b.data, b.len); }
+
+bool valid_utf8_impl(const char* p, usize n) {
+    usize i = 0;
+    while (i < n) {
+        uint8 b = (uint8)p[i];
+        if (b < 0x80) {
+            i = i + 1;
+            continue;
+        }
+        usize need = 0;
+        uint32 cp = 0;
+        if ((b & 0xE0) == 0xC0) {
+            need = 1;
+            cp = b & 0x1F;
+            if (cp < 2) return false;
+        } else if ((b & 0xF0) == 0xE0) {
+            need = 2;
+            cp = b & 0x0F;
+        } else if ((b & 0xF8) == 0xF0) {
+            need = 3;
+            cp = b & 0x07;
+        } else {
+            return false;
+        }
+        if (i + need >= n) return false;
+        usize j = 1;
+        while (j <= need) {
+            uint8 c = (uint8)p[i + j];
+            if ((c & 0xC0) != 0x80) return false;
+            cp = (cp << 6) | (c & 0x3F);
+            j = j + 1;
+        }
+        if (need == 2 && cp < 0x800) return false;
+        if (need == 3 && cp < 0x10000) return false;
+        if (cp >= 0xD800 && cp <= 0xDFFF) return false;
+        if (cp > 0x10FFFF) return false;
+        i = i + need + 1;
+    }
+    return true;
+}
+
+export StringView sv_checked(const char* p, usize len) {
+    if (!valid_utf8_impl(p, len)) {
+        panic("string_view: invalid UTF-8");
+    }
+    return sv(p, len);
+}
+
+export StringView sv_checked(const char* s) {
+    if (s == nullptr) return sv(nullptr, 0);
+    usize n = strlen(s);
+    if (!valid_utf8_impl(s, n)) {
+        panic("string_view: invalid UTF-8");
+    }
+    return sv(s, n);
+}
 
 export namespace std {
 
