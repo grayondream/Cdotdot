@@ -4809,6 +4809,72 @@ bool SemanticAnalyzer::tryAnalyzeSplitCall(CallExprAST& node) {
     return true;
 }
 
+// Generic `slice_from(T*, usize) -> T[]` and `slice_data(T[]) -> T*`.
+// These are language-level slice constructors, not string-specific: they let
+// libraries build a slice view over an existing pointer/array and recover the
+// backing pointer for explicit release.
+bool SemanticAnalyzer::tryAnalyzeSliceFromCall(CallExprAST& node) {
+    node.type = nullptr;
+    node.isLValue = false;
+
+    if (node.callee == "slice_data") {
+        if (node.args.size() != 1) {
+            emitError("'slice_data' requires exactly one slice argument", node);
+            return true;
+        }
+        Type* argType = getExprType(*node.args[0]);
+        if (!argType) return true;
+        Type* st = stripTypedef(argType);
+        if (!st || st->kind != TypeKind::Slice) {
+            emitError("'slice_data' requires a slice argument, got '" +
+                          typeToString(argType) + "'",
+                      node);
+            return true;
+        }
+        auto* slice = static_cast<SliceType*>(st);
+        node.isSliceData = true;
+        node.type = new Type(TypeKind::Pointer, slice->elementType);
+        return true;
+    }
+
+    if (node.args.size() != 2) {
+        emitError("'slice_from' requires exactly two arguments (pointer, length)",
+                  node);
+        return true;
+    }
+
+    Type* ptrType = getExprType(*node.args[0]);
+    Type* lenType = getExprType(*node.args[1]);
+    if (!ptrType || !lenType) return true;
+
+    Type* pt = stripTypedef(ptrType);
+    Type* elem = nullptr;
+    if (pt && pt->kind == TypeKind::Pointer) {
+        elem = pt->base;
+    } else if (pt && pt->kind == TypeKind::Array) {
+        elem = static_cast<ArrayType*>(pt)->elementType;
+    } else {
+        emitError("'slice_from' first argument must be a pointer or array, got '" +
+                      typeToString(ptrType) + "'",
+                  *node.args[0]);
+        return true;
+    }
+    if (!isIntegerType(lenType)) {
+        emitError("'slice_from' length must be an integer, got '" +
+                      typeToString(lenType) + "'",
+                  *node.args[1]);
+        return true;
+    }
+    if (!elem) {
+        emitError("'slice_from' cannot infer the element type", node);
+        return true;
+    }
+
+    node.isSliceFrom = true;
+    node.type = typeCtx->getSliceType(elem);
+    return true;
+}
+
 bool SemanticAnalyzer::tryAnalyzeAssertCall(CallExprAST& node) {    node.type = typeCtx->getVoid();
     node.isLValue = false;
     if (node.args.size() != 1) {
@@ -5406,6 +5472,15 @@ void SemanticAnalyzer::visit(CallExprAST& node) {
         OverloadSet* userDefined = currentScope->lookupOverload(node.callee);
         if (!userDefined || userDefined->empty()) {
             tryAnalyzeSplitCall(node);
+            return;
+        }
+    }
+
+    // Generic slice constructors (user-defined first).
+    if (node.callee == "slice_from" || node.callee == "slice_data") {
+        OverloadSet* userDefined = currentScope->lookupOverload(node.callee);
+        if (!userDefined || userDefined->empty()) {
+            tryAnalyzeSliceFromCall(node);
             return;
         }
     }

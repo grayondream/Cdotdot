@@ -322,6 +322,9 @@ public:
     // P1-06 (FMT-04): builtin `str_from_c(char*) -> str` (semantics: strlen
     // over the NUL-terminated buffer; UTF-8 validation at literal points).
     bool isStrFromC = false;
+    // Generic pointer+len <-> slice builtins.
+    bool isSliceFrom = false;
+    bool isSliceData = false;
 
     CallExprAST(const std::string& name, std::vector<std::unique_ptr<ExprAST>> arguments)
         : callee(name), args(std::move(arguments)) {}

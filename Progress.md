@@ -2063,3 +2063,9 @@
   - `git diff --check` 无输出。
 - 文档：`docs/spec/grammar.ebnf` 更新 if-statement/range-for 产生式；`docs/spec/semantics.md` 增加 if-init/range-for 语义，并同步通用 `T&` 的现状。
 - 提交：`4aee135`。未 push。
+
+## 2026-12-08 Task 1: slice_from / slice_data 内建
+
+- 新增通用 `slice_from(T*, usize) -> T[]` 与 `slice_data(T[]) -> T*` 语义/代码生成。
+- 测试 `tests/e2e/test_slice_from.cpp`：指针构造、数组衰减、写穿、空切片、负向诊断。
+- 验证：聚焦 4/4；全量 **2206/2206** 通过。

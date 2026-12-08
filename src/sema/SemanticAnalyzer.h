@@ -192,6 +192,8 @@ private:
 
     // P1-09 (STD-10): builtin `split(s, sep) -> []str` / `split_destroy(parts)`.
     bool tryAnalyzeSplitCall(CallExprAST& node);
+    // Generic `slice_from(T*, usize) -> T[]` / `slice_data(T[]) -> T*`.
+    bool tryAnalyzeSliceFromCall(CallExprAST& node);
     // P1-03 / GEN-03/06: 函数模板调用——推导/显式实参 → 实例化 → 调用点
     // 重写到实例符号。返回 true = 已处理（含诊断失败）。
     bool tryAnalyzeTemplateCall(CallExprAST& node);

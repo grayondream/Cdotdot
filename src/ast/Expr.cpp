@@ -1216,6 +1216,33 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
         }
         return ctx.getBuilder().CreateCall(calleeFn, callArgs, "opcalltmp");
     }
+    // Generic slice constructors: `slice_from(ptr, len)` and `slice_data(s)`.
+    if (isSliceFrom) {
+        if (!type) return nullptr;
+        llvm::Value* ptr = args[0]->codegen(ctx);
+        if (!ptr) return nullptr;
+        Type* pty = args[0]->type;
+        while (pty && pty->kind == TypeKind::Typedef)
+            pty = static_cast<TypedefType*>(pty)->aliasedType;
+        if (args[0]->isLValue && (!pty || pty->kind != TypeKind::Array)) {
+            ptr = readLValue(ctx, *args[0], ptr);
+        }
+        llvm::Value* len = args[1]->codegen(ctx);
+        if (!len) return nullptr;
+        if (args[1]->isLValue) len = readLValue(ctx, *args[1], len);
+        len = ctx.castValue(len, args[1]->type,
+                            llvm::Type::getInt64Ty(ctx.getContext()));
+        llvm::Value* out = llvm::Constant::getNullValue(ctx.getLLVMType(type));
+        out = ctx.getBuilder().CreateInsertValue(out, ptr, {0});
+        return ctx.getBuilder().CreateInsertValue(out, len, {1});
+    }
+    if (isSliceData) {
+        llvm::Value* v = args[0]->codegen(ctx);
+        if (!v) return nullptr;
+        if (args[0]->isLValue) v = readLValue(ctx, *args[0], v);
+        return ctx.getBuilder().CreateExtractValue(v, {0}, "slice.data");
+    }
+
     // P1-06 (FMT-04): builtin str_from_c — strlen + {ptr, len} assembly.
     if (isStrFromC) {
         return codegenStrFromC(ctx, *this);
