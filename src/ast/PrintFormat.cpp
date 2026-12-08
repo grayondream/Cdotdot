@@ -224,6 +224,68 @@ bool specToPrintfConversion(PrintArgKind kind, const PrintSpec& spec,
     return true;
 }
 
+namespace {
+bool isIntegerKind(TypeKind k) {
+    switch (k) {
+        case TypeKind::Int8:
+        case TypeKind::Int16:
+        case TypeKind::Int32:
+        case TypeKind::Int64:
+        case TypeKind::Int128:
+        case TypeKind::UInt8:
+        case TypeKind::UInt16:
+        case TypeKind::UInt32:
+        case TypeKind::UInt64:
+        case TypeKind::UInt128:
+        case TypeKind::ISize:
+        case TypeKind::USize:
+            return true;
+        default:
+            return false;
+    }
+}
+} // namespace
+
+bool charViewFieldIndices(Type* type, int& dataIndex, int& lenIndex) {
+    type = stripTypedefs(type);
+    if (!type) return false;
+
+    // Builtin byte views already have the canonical {data, len, ...} layout.
+    if (type->kind == TypeKind::Str || type->kind == TypeKind::String) {
+        dataIndex = 0;
+        lenIndex = 1;
+        return true;
+    }
+
+    const std::vector<FieldInfo>* fields = nullptr;
+    if (type->kind == TypeKind::Struct) {
+        fields = &static_cast<StructType*>(type)->fields;
+    } else if (type->kind == TypeKind::Class) {
+        fields = &static_cast<ClassType*>(type)->fields;
+    }
+    if (!fields) return false;
+
+    int di = -1;
+    int li = -1;
+    for (size_t i = 0; i < fields->size(); ++i) {
+        const FieldInfo& f = (*fields)[i];
+        if (f.name == "data") {
+            Type* ft = stripTypedefs(f.type);
+            if (ft && ft->kind == TypeKind::Pointer) {
+                Type* base = stripTypedefs(ft->base);
+                if (base && base->kind == TypeKind::Char) di = static_cast<int>(i);
+            }
+        } else if (f.name == "len") {
+            Type* ft = stripTypedefs(f.type);
+            if (ft && isIntegerKind(ft->kind)) li = static_cast<int>(i);
+        }
+    }
+    if (di < 0 || li < 0) return false;
+    dataIndex = di;
+    lenIndex = li;
+    return true;
+}
+
 bool builtinPrintKind(Type* type, PrintArgKind& outKind) {
     type = stripTypedefs(type);
     if (!type) return false;
@@ -251,6 +313,13 @@ bool builtinPrintKind(Type* type, PrintArgKind& outKind) {
         case TypeKind::Str:     outKind = PrintArgKind::Str;     return true;
         // P1-09: `string` projects to its str view for print/format.
         case TypeKind::String:  outKind = PrintArgKind::Str;     return true;
+        case TypeKind::Struct:
+        case TypeKind::Class: {
+            int di = -1, li = -1;
+            if (!charViewFieldIndices(type, di, li)) return false;
+            outKind = PrintArgKind::Str;
+            return true;
+        }
         case TypeKind::Pointer:
             outKind = (type->base && type->base->kind == TypeKind::Char)
                           ? PrintArgKind::CString

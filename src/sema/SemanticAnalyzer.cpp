@@ -4906,8 +4906,17 @@ bool SemanticAnalyzer::tryAnalyzePanicCall(CallExprAST& node) {
         return true; // already reported
     }
     // P1-06 (FMT-03): a str message is accepted — viewed as its char* bytes.
-    if (!isPointerOrArray(msgType) && msgType->kind != TypeKind::Str) {
-        emitError("'panic' message must be a C string, got '" + typeToString(msgType) + "'", node);
+    // Generic {data,len} char views are accepted too and printed by length.
+    int dataIdx = -1, lenIdx = -1;
+    Type* msgStripped = stripTypedef(msgType);
+    const bool isCharView =
+        charViewFieldIndices(msgType, dataIdx, lenIdx);
+    if (!isPointerOrArray(msgType) &&
+        (!msgStripped || msgStripped->kind != TypeKind::Str) &&
+        !isCharView) {
+        emitError("'panic' message must be a C string or char view, got '" +
+                      typeToString(msgType) + "'",
+                  node);
         return true;
     }
     node.isPanic = true;

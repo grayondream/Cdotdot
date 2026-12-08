@@ -27,6 +27,12 @@ enum class PrintArgKind {
 // the type has no builtin conversion (the caller should try `to_string`).
 bool builtinPrintKind(Type* type, PrintArgKind& outKind);
 
+// Generic byte-view convention: an aggregate whose public fields include a
+// `data` pointer-to-char and a `len` integer is printed/formatted as its
+// `[data, data+len)` bytes (embedded NUL safe). Builtin `str`/`string` also
+// satisfy the convention (field indices 0/1). Returns the field indices.
+bool charViewFieldIndices(Type* type, int& dataIndex, int& lenIndex);
+
 // P1-09 (FMT-08): a parsed `{:...}` format spec. Grammar (after ':'):
 //   [fill]align? sign? '0'? width? ('.' precision)? type?
 // with fill only meaningful before an align character.

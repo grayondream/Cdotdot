@@ -224,12 +224,26 @@ static llvm::Value* promotePrintArg(CodegenContext& ctx, llvm::Value* v, PrintAr
     }
 }
 
+// Generic byte-view extraction: `data` + `len` fields (builtin str/string use
+// fields 0/1; library/custom aggregates are resolved by name).
+static bool extractCharView(CodegenContext& ctx, llvm::Value* v, Type* viewType,
+                            llvm::Value*& ptr, llvm::Value*& len) {
+    int dataIdx = -1, lenIdx = -1;
+    if (!charViewFieldIndices(viewType, dataIdx, lenIdx)) return false;
+    ptr = ctx.getBuilder().CreateExtractValue(
+        v, {static_cast<unsigned>(dataIdx)}, "charview.ptr");
+    len = ctx.getBuilder().CreateExtractValue(
+        v, {static_cast<unsigned>(lenIdx)}, "charview.len");
+    return true;
+}
+
 // P1-09 (FMT-08): render a placeholder value into a padded, NUL-terminated
 // stack buffer for specs printf cannot express (centering or a custom fill
 // character). Returns the buffer to pass through printf's "%s". When outLen
 // is non-null it receives the padded byte count (max(rendered, width)).
 static llvm::Value* emitPaddedValue(CodegenContext& ctx, const PrintSpec& spec,
                                     PrintArgKind kind, llvm::Value* v,
+                                    Type* viewType,
                                     llvm::Value** outLen = nullptr) {
     auto& builder = ctx.getBuilder();
     llvm::LLVMContext& c = ctx.getContext();
@@ -246,9 +260,8 @@ static llvm::Value* emitPaddedValue(CodegenContext& ctx, const PrintSpec& spec,
     llvm::Value* srcPtr = nullptr;
     llvm::Value* len = nullptr;
     if (kind == PrintArgKind::Str) {
-        // str/string values carry their own bytes; copy straight from the view.
-        srcPtr = builder.CreateExtractValue(v, 0, "pad.ptr");
-        len = builder.CreateExtractValue(v, 1, "pad.len");
+        // Byte views carry their own bytes; copy straight from the view.
+        if (!extractCharView(ctx, v, viewType, srcPtr, len)) return nullptr;
     } else {
         llvm::Value* promoted = promotePrintArg(ctx, v, kind);
         if (!promoted) return nullptr;
@@ -1286,19 +1299,36 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
         if (!userMsg) return nullptr;
         if (args[0]->isLValue) userMsg = readLValue(ctx, *args[0], userMsg);
         if (!userMsg) return nullptr;
-        // P1-06 (FMT-03): a str message is viewed as its char* bytes.
-        if (args[0]->type && args[0]->type->kind == TypeKind::Str) {
-            userMsg = ctx.castValue(userMsg, args[0]->type,
-                                    llvm::PointerType::get(c, 0));
-        } else if (!userMsg->getType()->isPointerTy()) {
-            userMsg = ctx.castValue(userMsg, llvm::PointerType::get(c, 0));
-        }
-
+        // Generic char-view messages are printed by length (embedded NUL
+        // safe); plain C strings keep the strlen-based `%s` path.
+        int dataIdx = -1, lenIdx = -1;
+        const bool isView =
+            charViewFieldIndices(args[0]->type, dataIdx, lenIdx);
         llvm::Function* fn = builder.GetInsertBlock()->getParent();
         std::string prefix = nodeSourcePrefix(*this);
-        std::string fmtStr = prefix.empty() ? "panic: %s\n" : prefix + ": panic: %s\n";
-        llvm::Value* fmt = builder.CreateGlobalString(fmtStr, ".panicfmt");
-        emitDprintfAndAbort(ctx, fmt, {userMsg});
+        if (isView) {
+            llvm::Value* ptr = nullptr;
+            llvm::Value* len = nullptr;
+            if (!extractCharView(ctx, userMsg, args[0]->type, ptr, len))
+                return nullptr;
+            std::string fmtStr = prefix.empty()
+                ? "panic: %.*s\n"
+                : prefix + ": panic: %.*s\n";
+            llvm::Value* fmt = builder.CreateGlobalString(fmtStr, ".panicfmt");
+            llvm::Value* len32 = builder.CreateTrunc(
+                len, llvm::Type::getInt32Ty(c), "panic.len32");
+            emitDprintfAndAbort(ctx, fmt, {len32, ptr});
+        } else {
+            if (!userMsg->getType()->isPointerTy()) {
+                userMsg = ctx.castValue(userMsg, args[0]->type,
+                                        llvm::PointerType::get(c, 0));
+            }
+            std::string fmtStr = prefix.empty()
+                ? "panic: %s\n"
+                : prefix + ": panic: %s\n";
+            llvm::Value* fmt = builder.CreateGlobalString(fmtStr, ".panicfmt");
+            emitDprintfAndAbort(ctx, fmt, {userMsg});
+        }
         builder.CreateUnreachable();
 
         llvm::BasicBlock* contBB = llvm::BasicBlock::Create(c, "panic.cont", fn);
@@ -1332,17 +1362,20 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
                      (printSpecs[k - 1].fill != ' ' && printSpecs[k - 1].fill != '\0'));
                 if (renderSlot) {
                     llvm::Value* padded = emitPaddedValue(
-                        ctx, printSpecs[k - 1], printArgKinds[k - 1], v);
+                        ctx, printSpecs[k - 1], printArgKinds[k - 1], v,
+                        args[k]->type);
                     if (!padded) return nullptr;
                     callArgs.push_back(padded);
                     continue;
                 }
-                // P1-06 (FMT-03): str prints via `%.*s` — TWO printf
+                // P1-06 (FMT-03): byte views print via `%.*s` — TWO printf
                 // arguments ((int)len, ptr); push both and skip the loop's
                 // single-value promote.
                 if (printArgKinds[k - 1] == PrintArgKind::Str) {
-                    llvm::Value* len = builder.CreateExtractValue(v, 1, "printfmt.len");
-                    llvm::Value* ptr = builder.CreateExtractValue(v, 0, "printfmt.ptr");
+                    llvm::Value* len = nullptr;
+                    llvm::Value* ptr = nullptr;
+                    if (!extractCharView(ctx, v, args[k]->type, ptr, len))
+                        return nullptr;
                     callArgs.push_back(builder.CreateTrunc(
                         len, llvm::Type::getInt32Ty(c), "printfmt.len32"));
                     callArgs.push_back(ptr);
@@ -1463,16 +1496,18 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
                         (spec.fill != ' ' && spec.fill != '\0');
                     if (renderSlot) {
                         llvm::Value* len = nullptr;
-                        llvm::Value* padded =
-                            emitPaddedValue(ctx, spec, kind, v, &len);
+                        llvm::Value* padded = emitPaddedValue(
+                            ctx, spec, kind, v, args[argK]->type, &len);
                         if (!padded) return nullptr;
                         chunks.emplace_back(padded, len);
                     } else if (kind == PrintArgKind::Str) {
                         // Zero-copy byte fidelity (NUL-safe): the chunk IS
                         // the argument's bytes.
-                        chunks.emplace_back(
-                            builder.CreateExtractValue(v, 0, "fmt.sptr"),
-                            builder.CreateExtractValue(v, 1, "fmt.slen"));
+                        llvm::Value* ptr = nullptr;
+                        llvm::Value* len = nullptr;
+                        if (!extractCharView(ctx, v, args[argK]->type, ptr, len))
+                            return nullptr;
+                        chunks.emplace_back(ptr, len);
                     } else {
                         std::string conv, err;
                         bool needsRender = false;
@@ -1551,8 +1586,8 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
             llvm::Value* cptr;
             llvm::Value* clen;
             if (kind == PrintArgKind::Str) {
-                cptr = builder.CreateExtractValue(v, 0, "fmt.cptr");
-                clen = builder.CreateExtractValue(v, 1, "fmt.clen");
+                if (!extractCharView(ctx, v, args[k]->type, cptr, clen))
+                    return nullptr;
             } else {
                 auto rendered = renderScalar(
                     v, kind, std::string("%") + defaultConvText(kind), 64);

@@ -168,7 +168,7 @@ TEST_F(StdModulesTest, PanicEmitsAbortWithLocation) {
     ASSERT_FALSE(ir.empty());
     EXPECT_NE(ir.find("@abort"), std::string::npos);
     EXPECT_NE(ir.find("panic.cdd:1"), std::string::npos);
-    EXPECT_NE(ir.find("panic: %s"), std::string::npos);
+    EXPECT_NE(ir.find("panic: %.*s"), std::string::npos);
 }
 
 // ----- P0-05 / STD-12: file I/O round trip ------------------------------------

@@ -2069,3 +2069,10 @@
 - 新增通用 `slice_from(T*, usize) -> T[]` 与 `slice_data(T[]) -> T*` 语义/代码生成。
 - 测试 `tests/e2e/test_slice_from.cpp`：指针构造、数组衰减、写穿、空切片、负向诊断。
 - 验证：聚焦 4/4；全量 **2206/2206** 通过。
+
+## 2026-12-08 Task 2: char-view 打印/格式化/panic
+
+- 新增 `charViewFieldIndices` 通用约定：任何含 `data`（字符指针）+ `len`（整数）字段的聚合按字节视图打印。
+- `print`/`println`/`format`/`panic` 支持 char-view；内嵌 NUL 按 len 保留；`panic` 视图消息用 `%.*s`。
+- 测试 `tests/e2e/test_char_view_format.cpp`；更新 `StdModulesTest.PanicEmitsAbortWithLocation` 的 IR 断言。
+- 验证：聚焦 3/3；全量 **2209/2209** 通过。
