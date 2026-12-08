@@ -237,6 +237,29 @@ static bool extractCharView(CodegenContext& ctx, llvm::Value* v, Type* viewType,
     return true;
 }
 
+// Hand the assembled format buffer to the library's
+// `string_adopt(char*, usize, usize) -> String` factory. The compiler never
+// writes String fields directly.
+static llvm::Value* emitFormatAdopt(CodegenContext& ctx, CallExprAST& node,
+                                    llvm::Value* data, llvm::Value* len,
+                                    llvm::Value* cap) {
+    if (node.formatAdoptCallee.empty() || !node.type) return nullptr;
+    llvm::LLVMContext& c = ctx.getContext();
+    auto* i64Ty = llvm::Type::getInt64Ty(c);
+    auto* ptrTy = llvm::PointerType::get(c, 0);
+    auto* fnTy = llvm::FunctionType::get(ctx.getLLVMType(node.type),
+                                         {ptrTy, i64Ty, i64Ty}, false);
+    llvm::Function* fn =
+        ctx.getModule().getFunction(node.formatAdoptCallee);
+    if (!fn) {
+        fn = llvm::Function::Create(fnTy, llvm::Function::ExternalLinkage,
+                                    node.formatAdoptCallee, ctx.getModule());
+    }
+    len = ctx.castValue(len, i64Ty);
+    cap = ctx.castValue(cap, i64Ty);
+    return ctx.getBuilder().CreateCall(fn, {data, len, cap}, "fmt.str");
+}
+
 // P1-09 (FMT-08): render a placeholder value into a padded, NUL-terminated
 // stack buffer for specs printf cannot express (centering or a custom fill
 // character). Returns the buffer to pass through printf's "%s". When outLen
@@ -1400,7 +1423,6 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
         auto* i32Ty = llvm::Type::getInt32Ty(c);
         auto* i64Ty = llvm::Type::getInt64Ty(c);
         auto* ptrTy = llvm::PointerType::get(c, 0);
-        auto* strLLVM = ctx.getLLVMType(TypeContext::instance().getStringType());
 
         auto mallocFn = ctx.getModule().getOrInsertFunction(
             "malloc", llvm::FunctionType::get(ptrTy, {i64Ty}, false));
@@ -1558,10 +1580,7 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
             }
             llvm::Value* end = builder.CreateGEP(i8Ty, start, total, "fmt.end");
             builder.CreateStore(llvm::ConstantInt::get(i8Ty, 0), end);
-            llvm::Value* out = llvm::Constant::getNullValue(strLLVM);
-            out = builder.CreateInsertValue(out, start, {0});
-            out = builder.CreateInsertValue(out, total, {1});
-            return builder.CreateInsertValue(out, cap, {2});
+            return emitFormatAdopt(ctx, *this, start, total, cap);
         }
 
         // Dynamic format string: pre-render every argument with its default
@@ -1569,8 +1588,19 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
         llvm::Value* fmtV = args[0]->codegen(ctx);
         if (!fmtV) return nullptr;
         if (args[0]->isLValue) fmtV = readLValue(ctx, *args[0], fmtV);
-        llvm::Value* fptr = builder.CreateExtractValue(fmtV, 0, "fmt.fptr");
-        llvm::Value* flen = builder.CreateExtractValue(fmtV, 1, "fmt.flen");
+        llvm::Value* fptr = nullptr;
+        llvm::Value* flen = nullptr;
+        int fmtDataIdx = -1, fmtLenIdx = -1;
+        if (charViewFieldIndices(args[0]->type, fmtDataIdx, fmtLenIdx)) {
+            if (!extractCharView(ctx, fmtV, args[0]->type, fptr, flen))
+                return nullptr;
+        } else {
+            fptr = fmtV;
+            if (!fptr->getType()->isPointerTy()) return nullptr;
+            auto strlenFn = ctx.getModule().getOrInsertFunction(
+                "strlen", llvm::FunctionType::get(i64Ty, {ptrTy}, false));
+            flen = builder.CreateCall(strlenFn, {fptr}, "fmt.flen");
+        }
 
         const size_t n = args.size() - 1;
         auto* arrLen = llvm::ConstantInt::get(i32Ty, n > 0 ? n : 1);
@@ -1605,13 +1635,11 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
         llvm::Value* res = builder.CreateCall(
             dynFn, {fptr, flen, ptrArr, lenArr,
                     llvm::ConstantInt::get(i64Ty, n)});
-        llvm::Value* out = llvm::Constant::getNullValue(strLLVM);
-        out = builder.CreateInsertValue(
-            out, builder.CreateExtractValue(res, 0, "fmt.rptr"), {0});
-        out = builder.CreateInsertValue(
-            out, builder.CreateExtractValue(res, 1, "fmt.rlen"), {1});
-        return builder.CreateInsertValue(
-            out, builder.CreateExtractValue(res, 2, "fmt.rcap"), {2});
+        return emitFormatAdopt(
+            ctx, *this,
+            builder.CreateExtractValue(res, 0, "fmt.rptr"),
+            builder.CreateExtractValue(res, 1, "fmt.rlen"),
+            builder.CreateExtractValue(res, 2, "fmt.rcap"));
     }
 
     // P1-09 (STD-10): builtin `split(s, sep) -> []str` — malloc'd str-view

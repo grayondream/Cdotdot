@@ -2386,7 +2386,25 @@ TEST_F(SemanticAnalyzerTest, FormatSpecDiagnosticCodes) {
         "int32 main() { println(\"{:x} {:>8} {:02} {:b}\", 255, 42, 5, 5); return 0; }"));
 }
 
-// P1-09 / FMT-07/09/10/11: builtin format() -> string, shared spec pipeline.
+// P1-09 / FMT-07/09/10/11: builtin format() -> String, shared spec pipeline.
+// The compiler's format contract needs a visible `String` type plus
+// `string_adopt`; use a tiny local stand-in so these sema tests stay
+// stdlib-independent.
+static std::string formatPrelude() {
+    // TypeContext persists across analyzeFullyOk calls; declare `String` only
+    // once, then inject only the per-TU factory.
+    static bool typeInjected = false;
+    std::string out;
+    if (!typeInjected) {
+        out += "struct String { char* data; usize len; usize cap; };\n";
+        typeInjected = true;
+    }
+    out += "String string_adopt(char* d, usize l, usize c) {\n"
+           "    String s; s.data = d; s.len = l; s.cap = c; return s;\n"
+           "}\n";
+    return out;
+}
+
 static std::string formatDiagId(const std::string& src) {
     Lexer lexer("t.c", src);
     auto tokens = lexer.tokenize();
@@ -2404,44 +2422,44 @@ static std::string formatDiagId(const std::string& src) {
 
 TEST_F(SemanticAnalyzerTest, BuiltinFormatSema) {
     // Literal format string with valid args.
-    EXPECT_TRUE(analyzeFullyOk(
-        "int32 main() { string s = format(\"x={}\", 1); return 0; }"));
+    EXPECT_TRUE(analyzeFullyOk(formatPrelude() +
+        "int32 main() { String s = format(\"x={}\", 1); return 0; }"));
     // Dynamic format string: legal, no compile-time spec checks (FMT-09).
-    EXPECT_TRUE(analyzeFullyOk(
-        "int32 main() { string_view f = \"{}\"; string s = format(f, 1); return 0; }"));
+    EXPECT_TRUE(analyzeFullyOk(formatPrelude() +
+        "int32 main() { string_view f = \"{}\"; String s = format(f, 1); return 0; }"));
     // Custom types lower through to_string (FMT-10).
-    EXPECT_TRUE(analyzeFullyOk(
+    EXPECT_TRUE(analyzeFullyOk(formatPrelude() +
         "class C { public: const char* to_string() { return \"C\"; } };"
-        "int32 main() { C c; string s = format(\"{}\", c); return 0; }"));
+        "int32 main() { C c; String s = format(\"{}\", c); return 0; }"));
     // A class without to_string cannot be formatted.
-    EXPECT_FALSE(analyzeFullyOk(
+    EXPECT_FALSE(analyzeFullyOk(formatPrelude() +
         "class D { public: int32 x; };"
-        "int32 main() { D d; string s = format(\"{}\", d); return 0; }"));
+        "int32 main() { D d; String s = format(\"{}\", d); return 0; }"));
     // First argument must be str-typed.
-    EXPECT_FALSE(analyzeFullyOk(
-        "int32 main() { string s = format(1, 2); return 0; }"));
+    EXPECT_FALSE(analyzeFullyOk(formatPrelude() +
+        "int32 main() { String s = format(1, 2); return 0; }"));
     // User-defined format shadows the builtin.
-    EXPECT_TRUE(analyzeFullyOk(
-        "string format(string_view f, int32 v) { return string.new(f); }"
-        "int32 main() { string s = format(\"{}\", 1); return 0; }"));
+    EXPECT_TRUE(analyzeFullyOk(formatPrelude() +
+        "String format(string_view f, int32 v) { return (String){nullptr, 0, 0}; }"
+        "int32 main() { String s = format(\"{}\", 1); return 0; }"));
 }
 
 TEST_F(SemanticAnalyzerTest, BuiltinFormatDiagnosticCodes) {
     // E2020: placeholder/argument count mismatch (literal fmt only).
-    EXPECT_EQ(formatDiagId(
-        "int32 main() { string s = format(\"{} {}\", 1); return 0; }"), "E2020");
-    EXPECT_EQ(formatDiagId(
-        "int32 main() { string s = format(\"{}\", 1, 2); return 0; }"), "E2020");
+    EXPECT_EQ(formatDiagId(formatPrelude() +
+        "int32 main() { String s = format(\"{} {}\", 1); return 0; }"), "E2020");
+    EXPECT_EQ(formatDiagId(formatPrelude() +
+        "int32 main() { String s = format(\"{}\", 1, 2); return 0; }"), "E2020");
     // E2021: spec vs argument kind.
-    EXPECT_EQ(formatDiagId(
-        "int32 main() { string s = format(\"{:x}\", 1.5); return 0; }"), "E2021");
-    EXPECT_EQ(formatDiagId(
-        "int32 main() { string s = format(\"{:s}\", 1); return 0; }"), "E2021");
+    EXPECT_EQ(formatDiagId(formatPrelude() +
+        "int32 main() { String s = format(\"{:x}\", 1.5); return 0; }"), "E2021");
+    EXPECT_EQ(formatDiagId(formatPrelude() +
+        "int32 main() { String s = format(\"{:s}\", 1); return 0; }"), "E2021");
     // E2022: malformed or excluded spec text.
-    EXPECT_EQ(formatDiagId(
-        "int32 main() { string s = format(\"{:d}\", 1); return 0; }"), "E2022");
-    EXPECT_EQ(formatDiagId(
-        "int32 main() { string s = format(\"{:z}\", 1); return 0; }"), "E2022");
+    EXPECT_EQ(formatDiagId(formatPrelude() +
+        "int32 main() { String s = format(\"{:d}\", 1); return 0; }"), "E2022");
+    EXPECT_EQ(formatDiagId(formatPrelude() +
+        "int32 main() { String s = format(\"{:z}\", 1); return 0; }"), "E2022");
 }
 
 // P1-09 / STD-10: find/rfind/sub primitive type checks.

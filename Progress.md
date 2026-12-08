@@ -2109,3 +2109,12 @@
 - 新增 `tests/e2e/TestHarness.h`（preloadImports + JIT）并迁移 `test_std_string_lib`/`test_std_system`/`test_std_text`。
 - CT HashMap 的 string_view 键用例暂时改为 int32 键（Task 10 处理 CT 字符串）；其余 CT 用例保持。
 - 验证：聚焦 stdlib 31/31；全量 **2223/2223**；all_features `ALL FEATURES OK`。
+
+## 2026-12-08 Task 8: format 返回库 String
+
+- `format` 的 sema 解析可见 `String` + `string_adopt(char*, usize, usize)`；codegen 把组装缓冲交给库工厂，不再直接写 String 字段。
+- `format` 支持 const char*/char-view 格式串与参数；动态格式串按字段/长度读取。
+- 新增 `tests/e2e/test_format_library.cpp`（12 项：basic/empty/specs/width/float/NUL/to_string/escape/dynamic/large/clamp）；删除 `test_string.cpp` 旧 format 用例。
+- `examples/all_features.cdd` 迁到 `StringView`/`String`/`std::split`/库 `format`，保持 `ALL FEATURES OK`。
+- `SemanticAnalyzerTest.BuiltinFormat*` 改用本地最小 `String`/`string_adopt` prelude，保持诊断覆盖。
+- 验证：format 聚焦 12/12；all_features OK；全量 **2214/2214** 通过。

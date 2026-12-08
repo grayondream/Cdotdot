@@ -4679,9 +4679,14 @@ bool SemanticAnalyzer::tryAnalyzeFormatCall(CallExprAST& node) {
     while (stripped && stripped->kind == TypeKind::Typedef) {
         stripped = static_cast<TypedefType*>(stripped)->aliasedType;
     }
+    int fmtDataIdx = -1, fmtLenIdx = -1;
+    const bool fmtIsCharView =
+        charViewFieldIndices(stripped, fmtDataIdx, fmtLenIdx);
     if (!stripped ||
-        (stripped->kind != TypeKind::Str && stripped->kind != TypeKind::String)) {
-        emitError("the format argument to 'format' must be a string_view", node);
+        (stripped->kind != TypeKind::Str && stripped->kind != TypeKind::String &&
+         !isPointerOrArray(stripped) && !fmtIsCharView)) {
+        emitError("the format argument to 'format' must be a string or char view",
+                  node);
         return true;
     }
 
@@ -4708,7 +4713,32 @@ bool SemanticAnalyzer::tryAnalyzeFormatCall(CallExprAST& node) {
 
     node.isFormat = true;
     node.printArgKinds = std::move(kinds);
-    node.type = typeCtx->getStringType();
+
+    Type* stringType = resolveTypeByName("String");
+    if (!stringType) {
+        emitError("format requires std.string (type 'String' is not visible)",
+                  node);
+        return true;
+    }
+    Type* charPtr = new Type(TypeKind::Pointer, typeCtx->getChar());
+    std::vector<Type*> adoptParams{charPtr, typeCtx->getUSize(),
+                                   typeCtx->getUSize()};
+    OverloadSet* adoptSet = currentScope->lookupOverload("string_adopt");
+    Symbol* adopt = adoptSet ? adoptSet->resolve(adoptParams) : nullptr;
+    if (!adopt || !adopt->type || adopt->type->kind != TypeKind::Function) {
+        emitError("format requires std.string::string_adopt(char*, usize, usize)",
+                  node);
+        return true;
+    }
+    auto* adoptFn = static_cast<FunctionType*>(adopt->type);
+    if (!adoptFn->returnType ||
+        !typesIdentical(stripTypedef(adoptFn->returnType), stripTypedef(stringType))) {
+        emitError("format: string_adopt must return the visible 'String' type",
+                  node);
+        return true;
+    }
+    node.formatAdoptCallee = adoptFn->symbolName;
+    node.type = stringType;
     node.isLValue = false;
 
     if (auto* literal = dynamic_cast<StringExprAST*>(node.args[0].get())) {

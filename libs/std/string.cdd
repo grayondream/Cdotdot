@@ -241,6 +241,10 @@ export struct String {
     }
 };
 
+export String string_adopt(char* data, usize len, usize cap) {
+    return String::adopt(data, len, cap);
+}
+
 bool valid_utf8_impl(const char* p, usize n) {
     usize i = 0;
     while (i < n) {
@@ -319,24 +323,24 @@ StringView[] split(StringView s, StringView sep) {
     if (out == nullptr) { return slice_from((StringView*)nullptr, 0); }
 
     usize part = 0;
-    usize start = 0;
+    usize partStart = 0;
     i = 0;
     while (i + sep.len <= s.len) {
         if (s.sub(i, i + sep.len) == sep) {
             StringView v;
-            v.data = s.data + start;
-            v.len = i - start;
+            v.data = s.data + partStart;
+            v.len = i - partStart;
             out[part] = v;
             part = part + 1;
             i = i + sep.len;
-            start = i;
+            partStart = i;
         } else {
             i = i + 1;
         }
     }
     StringView tail;
-    tail.data = s.data + start;
-    tail.len = s.len - start;
+    tail.data = s.data + partStart;
+    tail.len = s.len - partStart;
     out[part] = tail;
     return slice_from(out, count);
 }

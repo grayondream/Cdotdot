@@ -309,6 +309,9 @@ public:
     bool isFormat = false;
     std::string formatLiteral;
     std::vector<PrintSpec> formatSpecs;
+    // Sema-resolved `string_adopt(char*, usize, usize)` mangled name; codegen
+    // hands the assembled buffer to the library instead of writing fields.
+    std::string formatAdoptCallee;
     // Set by semantic analysis when this is the builtin terminator `assert` or
     // `panic` (STD-01 / STD-27 / DEC-21). Lowered to a stderr message + abort(),
     // with the call site's file:line embedded at compile time.

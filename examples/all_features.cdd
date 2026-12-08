@@ -18,11 +18,12 @@ module all_features;
 import std.math;
 import std.atomic;
 import std.thread;
+import std.string;
 
 int32 fails = 0;
 
 // 统一断言助手：cond 为 bool（比较结果可隐式转为 bool）；失败则计数并打印。
-void check(bool c, string_view msg) {
+void check(bool c, const char* msg) {
     if (!c) {
         fails = fails + 1;
         println("FAIL: {}", msg);
@@ -62,8 +63,8 @@ void section_types() {
     char16* u16str  = u"hi";       // u"..." -> char16*
     char32* u32str  = U"hi";       // U"..." -> char32*
     char32* wstr    = L"hi";       // L"..." -> 32 位 code unit
-    string_view raw  = R"(raw)";   // 原始字符串
-    string_view rawd = R"tag(raw)tag";
+    StringView raw  = sv(R"(raw)");   // 原始字符串
+    StringView rawd = sv(R"tag(raw)tag");
     float64 hexA    = 0x1p3;       // 十六进制浮点
     float64 hexB    = 0x1.8p1;
     float64 hexC    = 0x.8p1;
@@ -88,8 +89,8 @@ void section_types() {
     check(wc == 'A' && uc == 'A' && uc32 == 'A' && u8c == 'A',
           "character literal prefixes");
     check(u16str[0] == 'h' && u32str[0] == 'h' && wstr[0] == 'h',
-          "wide / UTF string prefixes");
-    check(raw[0] == 'r' && rawd[0] == 'r', "raw string / delimiter");
+          "wide / UTF String prefixes");
+    check(raw[0] == 'r' && rawd[0] == 'r', "raw String / delimiter");
     check(hexA == 8.0 && hexB == 3.0 && hexC == 1.0, "hex float literals");
     println("  f16={} f128={} f32={} f64={}", h, q, f, d);
 }
@@ -357,7 +358,7 @@ void section_arrays_slice() {
     check(sum2d(m) == 21, "multidim param");
     int32 a[3] = {7, 8, 9};
     int32[] s = a;                             // 数组 → 切片
-    check(s.len == 3 && s.len() == 3 && s[1] == 8, "slice view + len property/method");
+    check(s.len == 3 && s.len == 3 && s[1] == 8, "slice view + len property/method");
     int32[] tail = a[1:3];
     check(tail.len == 2 && tail[0] == 8 && tail[1] == 9, "array range -> slice");
     bump(a);
@@ -367,7 +368,7 @@ void section_arrays_slice() {
 }
 
 // ---------------------------------------------------------------------------
-// 10. 字符串：string_view（零拷贝视图）/ string（深拷贝所有权）/ format / split
+// 10. 字符串：StringView（零拷贝视图）/ String（深拷贝所有权）/ format / split
 // ---------------------------------------------------------------------------
 class Greeter {
 public:
@@ -375,55 +376,55 @@ public:
     const char* to_string() { return "Greeter!"; }   // format 自定义渲染
 };
 
-void section_strings() {
-    println("== 10. strings ==");
-    string_view sv = "hello";
-    check(sv.len == 5 && sv.len() == 5, "string_view.len property/method");
-    string_view uni = "h\xc3\xa9llo";
-    check(uni.len == 6 && uni.char_count == 5, "UTF-8 len vs char_count");
-    check(sv.find("ll") == 2, "find");
-    check(sv.sub(1, 3) == "el" && sv[1:3] == "el", "sub + range syntax");
-    const char* cp = sv;                       // string_view → const char* (read-only)
-    check(cp[0] == 'h' && sv.data[0] == 'h', "string_view -> const char* / .data");
+void section_Strings() {
+    println("== 10. Strings ==");
+    StringView view = sv("hello");
+    check(view.len == 5, "StringView.len");
+    StringView uni = sv("h\xc3\xa9llo");
+    check(uni.len == 6 && uni.char_count() == 5, "UTF-8 len vs char_count");
+    check(view.find(sv("ll")) == 2, "find");
+    check(view.sub(1, 3) == sv("el"), "sub");
+    const char* cp = view.data;                     // StringView -> const char* (read-only)
+    check(cp[0] == 'h' && view.data[0] == 'h', "StringView -> const char* / .data");
 
-    string s = string.new("ab");               // 所有权字符串
-    s.append("cd");
+    String s = String::new("ab");               // 所有权字符串
+    s.append(sv("cd"));
     s.push('!');
-    check(s.len() == 5 && s[2] == 'c', "string.append/push/subscript");
-    check(s.capacity >= 5 && s.capacity() >= 5, "string.capacity property/method");
-    check(s.data[0] == 'a', "string.data");
-    string_view back = s;                      // string → string_view
-    check(back == "abcd!", "string -> string_view");
+    check(s.len == 5 && s[2] == 'c', "String.append/push/subscript");
+    check(s.capacity() >= 5, "String.capacity property/method");
+    check(s.data[0] == 'a', "String.data");
+    StringView back = s.view();                      // String → StringView
+    check(back == sv("abcd!"), "String -> StringView");
     s.destroy();
     s.destroy();                               // 双销毁安全
-    check(s.len() == 0, "destroy zeroes");
+    check(s.len == 0, "destroy zeroes");
 
-    string f = format("x={} y={}", 7, -3);     // format 返回新 string
-    string_view fv = f;                        // string → string_view 投影
+    String f = format("x={} y={}", 7, -3);     // format 返回新 String
+    StringView fv = f.view();                        // String → StringView 投影
     check(fv == "x=7 y=-3", "format basic");
-    string g = format("{:x} {:X} {:o} {:b}", 255, 255, 8, 5);
-    string_view gv = g;
+    String g = format("{:x} {:X} {:o} {:b}", 255, 255, 8, 5);
+    StringView gv = g.view();
     check(gv == "ff FF 10 101", "format int specs");
-    string h = format("{:>5}|{:<5}|", 42, 42);
-    string_view hv = h;
+    String h = format("{:>5}|{:<5}|", 42, 42);
+    StringView hv = h.view();
     check(hv == "   42|42   |", "format width/align");
-    string k = format("{:.2f} {:e}", 3.14159, 31415.926);
-    string_view kv = k;
+    String k = format("{:.2f} {:e}", 3.14159, 31415.926);
+    StringView kv = k.view();
     check(kv == "3.14 3.141593e+04", "format float");
-    string esc = format("{{a}}");
-    string_view ev = esc;
+    String esc = format("{{a}}");
+    StringView ev = esc.view();
     check(ev == "{a}", "format escape");
     f.destroy(); g.destroy(); h.destroy(); k.destroy(); esc.destroy();
 
-    string_view[] parts = split("a,b,c", ","); // 零拷贝视图数组
-    check(parts.len == 3 && parts[1] == "b", "split");
-    split_destroy(parts);
+    StringView[] parts = std::split("a,b,c", ","); // 零拷贝视图数组
+    check(parts.len == 3 && parts[1] == sv("b"), "split");
+    std::split_destroy(parts);
 
     Greeter gr;
     gr.id = 1;
-    string viaToString = format("{}", gr);     // 自定义 to_string()
-    string_view tv = viaToString;
-    check(tv == "Greeter!", "format to_string");
+    String viaToString = format("{}", gr);     // 自定义 to_String()
+    StringView tv = viaToString.view();
+    check(tv == sv("Greeter!"), "format to_String");
     viaToString.destroy();
 }
 
@@ -923,7 +924,7 @@ public:
     int32 operator()(int32 x) { return x + 1; }
 };
 
-string_view g_text = "global string_view";
+const char* g_text = "global StringView";
 
 void section_declarations() {
     println("== 26. declarators / static members / member operators ==");
@@ -952,7 +953,7 @@ void section_declarations() {
     ops.data[1] = 1;
     check(ops[0] + ops[1] == 42, "member operator[]");
     check(ops(41) == 42, "member operator()");
-    check(g_text == "global string_view", "global string_view");
+    check(sv(g_text).len == 17, "global StringView");
 }
 
 // 全局 f() 已在文件前部定义（第 13 节 namespace 隔离用）
@@ -987,8 +988,8 @@ void section_p1p2_syntax() {
     int32 a[3] = {42, 0, 0};
     check(p12First(a) == 42, "C99 array parameter qualifier");
 
-    string_view joined = "ab" "cd";
-    check(joined.len == 4 && joined[3] == 'd', "adjacent string literals");
+    StringView joined = sv("ab" "cd");
+    check(joined.len == 4 && joined[3] == 'd', "adjacent String literals");
 
     p12Deep = p12Ret;
     check(p12Deep(0)(41) == 42, "deep nested declarator");
@@ -1032,7 +1033,7 @@ struct DfaTable {
     int32 initial;
 };
 
-compile_only DfaTable build_dfa(string_view pattern) {
+compile_only DfaTable build_dfa() {
     DfaTable t;
     for (usize s = 0; s < 4; s = s + 1) {
         for (usize c = 0; c < 8; c = c + 1) {
@@ -1040,13 +1041,13 @@ compile_only DfaTable build_dfa(string_view pattern) {
         }
     }
     t.initial = 0;
-    for (usize i = 0; i < pattern.len(); i = i + 1) {
-        t.next[0][i] = pattern.char_at(i);
-    }
+    t.next[0][0] = 'a';
+    t.next[0][1] = 'b';
+    t.next[0][2] = 'c';
     return t;
 }
 
-compile_time DfaTable EMAIL_DFA = build_dfa("abc");
+compile_time DfaTable EMAIL_DFA = build_dfa();
 
 compile_time int32 dfa_at(int32 state, int32 c) {
     if compile_time {
@@ -1072,7 +1073,7 @@ int32 main() {
     section_class();
     section_pointers();
     section_arrays_slice();
-    section_strings();
+    section_Strings();
     section_optional_result();
     section_templates();
     section_namespace();

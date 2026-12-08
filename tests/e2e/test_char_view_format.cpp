@@ -16,6 +16,8 @@
 
 #include <spdlog/spdlog.h>
 
+#include "TestHarness.h"
+
 class CharViewFormatE2E : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -103,14 +105,16 @@ static bool semaRejects(const std::string& source, const std::string& filename) 
 }
 
 TEST_F(CharViewFormatE2E, PrintAndFormatNulSafe) {
-    EXPECT_EQ(runSource(R"(
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
+        import std.string;
         struct V { const char* data; usize len; };
         int32 main() {
             V v;
             v.data = "a\0b";
             v.len = 3;
-            string s = format("{}", v);
-            if (s.len() != 3) { return 1; }
+            String s = format("{}", v);
+            defer s.destroy();
+            if (s.len != 3) { return 1; }
             if (s[0] != 'a') { return 2; }
             if (s[1] != 0) { return 3; }
             if (s[2] != 'b') { return 4; }
@@ -121,10 +125,12 @@ TEST_F(CharViewFormatE2E, PrintAndFormatNulSafe) {
 }
 
 TEST_F(CharViewFormatE2E, RejectsAggregateWithoutLen) {
-    EXPECT_TRUE(semaRejects(R"(
+    auto result = cdd_test::analyzeSourceWithImports(R"(
+        import std.string;
         struct W { const char* data; };
-        int32 main() { W w; string s = format("{}", w); return 0; }
-    )", "charview_bad.cdd"));
+        int32 main() { W w; String s = format("{}", w); return 0; }
+    )", "charview_bad.cdd");
+    EXPECT_TRUE(result.hasErrors);
 }
 
 TEST_F(CharViewFormatE2E, PanicViewCompiles) {
