@@ -1,6 +1,6 @@
 // ===== std.fs — small filesystem facade over libc =====
 // Import with `import std.fs;`. Paths are string_views; operations convert to
-// NUL-terminated storage internally. read_file returns an owned String.
+// NUL-terminated storage internally. read_file returns an owned string.
 module std.fs;
 
 import std.string;
@@ -21,15 +21,15 @@ extern char* getcwd(char* buf, usize size);
 
 export namespace std {
 
-bool exists(StringView path) {
-    String p = String::new(path);
+bool exists(string_view path) {
+    string p = string::new(path);
     int32 rc = access(p.data, 0);
     p.destroy();
     return rc == 0;
 }
 
-bool is_file(StringView path) {
-    String p = String::new(path);
+bool is_file(string_view path) {
+    string p = string::new(path);
     void* f = fopen(p.data, "rb");
     p.destroy();
     if (f == nullptr) {
@@ -39,8 +39,8 @@ bool is_file(StringView path) {
     return true;
 }
 
-int64 file_size(StringView path) {
-    String p = String::new(path);
+int64 file_size(string_view path) {
+    string p = string::new(path);
     void* f = fopen(p.data, "rb");
     p.destroy();
     if (f == nullptr) {
@@ -52,9 +52,9 @@ int64 file_size(StringView path) {
     return n;
 }
 
-String read_file(StringView path) {
-    String out = String::new("");
-    String p = String::new(path);
+string read_file(string_view path) {
+    string out = string::new("");
+    string p = string::new(path);
     void* f = fopen(p.data, "rb");
     p.destroy();
     if (f == nullptr) {
@@ -80,8 +80,8 @@ String read_file(StringView path) {
     return out;
 }
 
-bool write_file(StringView path, StringView data) {
-    String p = String::new(path);
+bool write_file(string_view path, string_view data) {
+    string p = string::new(path);
     void* f = fopen(p.data, "wb");
     p.destroy();
     if (f == nullptr) {
@@ -92,12 +92,12 @@ bool write_file(StringView path, StringView data) {
     return wrote == data.len;
 }
 
-bool write_file(StringView path, const char* data) {
+bool write_file(string_view path, const char* data) {
     return write_file(path, sv(data));
 }
 
-bool append_file(StringView path, StringView data) {
-    String p = String::new(path);
+bool append_file(string_view path, string_view data) {
+    string p = string::new(path);
     void* f = fopen(p.data, "ab");
     p.destroy();
     if (f == nullptr) {
@@ -108,39 +108,39 @@ bool append_file(StringView path, StringView data) {
     return wrote == data.len;
 }
 
-bool append_file(StringView path, const char* data) {
+bool append_file(string_view path, const char* data) {
     return append_file(path, sv(data));
 }
 
-bool remove_file(StringView path) {
-    String p = String::new(path);
+bool remove_file(string_view path) {
+    string p = string::new(path);
     int32 rc = remove(p.data);
     p.destroy();
     return rc == 0;
 }
 
-bool rename_path(StringView from, StringView to) {
-    String a = String::new(from);
-    String b = String::new(to);
+bool rename_path(string_view from, string_view to) {
+    string a = string::new(from);
+    string b = string::new(to);
     int32 rc = rename(a.data, b.data);
     a.destroy();
     b.destroy();
     return rc == 0;
 }
 
-bool create_dir(StringView path) {
-    String p = String::new(path);
+bool create_dir(string_view path) {
+    string p = string::new(path);
     int32 rc = mkdir(p.data, 0777);
     p.destroy();
     return rc == 0 || exists(path);
 }
 
-String current_dir() {
+string current_dir() {
     char buf[4096] = {0};
     if (getcwd(buf, 4096) == nullptr) {
-        return String::new("");
+        return string::new("");
     }
-    return String::new(sv_checked(buf));
+    return string::new(sv_checked(buf));
 }
 
 } // namespace std

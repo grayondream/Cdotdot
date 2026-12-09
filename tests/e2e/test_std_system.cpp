@@ -100,21 +100,21 @@ TEST_F(StdSystemTest, FileReadWriteAppendRemove) {
         import std.fs;
         import std.string;
         int32 main() {
-            StringView path = sv("/tmp/cdd_std_fs_e2e.txt");
+            string_view path = sv("/tmp/cdd_std_fs_e2e.txt");
             std::remove_file(path);
             if (!std::write_file(path, "hello")) return 1;
             if (!std::exists(path) || !std::is_file(path)) return 2;
             if (std::file_size(path) != 5) return 3;
-            String s = std::read_file(path);
-            StringView vs = s.view();
+            string s = std::read_file(path);
+            string_view vs = s.view();
             if (vs != sv("hello")) return 4;
             s.destroy();
             if (!std::append_file(path, " world")) return 5;
             s = std::read_file(path);
-            StringView vs2 = s.view();
+            string_view vs2 = s.view();
             if (vs2 != sv("hello world")) return 6;
             s.destroy();
-            StringView other = sv("/tmp/cdd_std_fs_e2e_renamed.txt");
+            string_view other = sv("/tmp/cdd_std_fs_e2e_renamed.txt");
             std::remove_file(other);
             if (!std::rename_path(path, other)) return 7;
             if (std::exists(path) || !std::exists(other)) return 8;
@@ -151,8 +151,8 @@ TEST_F(StdSystemTest, TimeOsAndTesting) {
             if (std::unix_millis() <= 0) return 2;
             if (std::pid() <= 0) return 3;
             if (!std::env_set("CDD_STD_E2E_VAR", "abc123")) return 5;
-            String v = std::env_get("CDD_STD_E2E_VAR");
-            StringView vv = v.view();
+            string v = std::env_get("CDD_STD_E2E_VAR");
+            string_view vv = v.view();
             if (vv != sv("abc123")) { v.destroy(); return 6; }
             v.destroy();
             if (!std::env_unset("CDD_STD_E2E_VAR")) return 7;
@@ -160,7 +160,7 @@ TEST_F(StdSystemTest, TimeOsAndTesting) {
             std::expect(true, "expect true");
             std::expect_eq_i64(42, 42, "eq");
             std::expect_eq_str("abc", "abc", "str eq");
-            String cwd = std::current_dir();
+            string cwd = std::current_dir();
             if (cwd.len == 0) { cwd.destroy(); return 4; }
             cwd.destroy();
             return 0;

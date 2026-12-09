@@ -2136,3 +2136,10 @@
 - 迁移/删除依赖内建 string_view 的测试；新增 `tests/e2e/test_string_literal.cpp`（字面量类型、无隐式 view、range-for/切片拒绝、const char* 打印）。
 - 修复 CT 容器回归：`evaluateConstexpr` 的 MethodCall 分支保留 container 委派（此前删除 Str 块误删）。
 - 验证：全量 **2111/2111**；all_features `ALL FEATURES OK`。
+
+## 2026-12-09 Task 11: 最终类型名 string / string_view
+
+- 库类型 `String`/`StringView` 全局改名为 `string`/`string_view`（`libs`、`examples`、`tests`、`format` sema 查找名同步）。
+- 保留 C++ 侧 `AnnotationArg::Kind::String` 枚举名（全局改名误伤后修复）。
+- `examples/all_features.cdd` 的全局字符串示例长度按新拼写修正。
+- 验证：聚焦 65/65；全量 **2111/2111**；`all_features` 输出 `ALL FEATURES OK`。

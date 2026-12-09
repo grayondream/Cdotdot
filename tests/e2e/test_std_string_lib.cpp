@@ -117,7 +117,7 @@ TEST_F(StdStringLibTest, ContainsStartsEndsExec) {
     EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            StringView s = sv("hello world");
+            string_view s = sv("hello world");
             if (!std::contains(s, "lo w")) { return 1; }
             if (std::contains(s, "xyz")) { return 2; }
             if (!std::starts_with(s, "hello")) { return 3; }
@@ -133,12 +133,12 @@ TEST_F(StdStringLibTest, TrimExec) {
     EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            StringView s = sv("  \t hi there \n ");
-            StringView l = std::trim_left(s);
+            string_view s = sv("  \t hi there \n ");
+            string_view l = std::trim_left(s);
             if (l == sv("hi there \n ")) { return 0; }
-            StringView r = std::trim_right(s);
+            string_view r = std::trim_right(s);
             if (r == sv("  \t hi there")) { return 0; }
-            StringView b = std::trim(s);
+            string_view b = std::trim(s);
             if (b == sv("hi there")) { return 0; }
             return 9;
         }
@@ -149,14 +149,14 @@ TEST_F(StdStringLibTest, JoinExec) {
     EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            StringView[] parts = std::split("a,b,c", ",");
-            String j = std::join(parts, "-");
-            StringView v = j.view();
+            string_view[] parts = std::split("a,b,c", ",");
+            string j = std::join(parts, "-");
+            string_view v = j.view();
             if (v == sv("a-b-c")) { j.destroy(); std::split_destroy(parts); return 0; }
             j.destroy();
             std::split_destroy(parts);
-            StringView[] empty;
-            String e = std::join(empty, "-");
+            string_view[] empty;
+            string e = std::join(empty, "-");
             if (e.len == 0) { e.destroy(); return 0; }
             e.destroy();
             return 9;
@@ -168,15 +168,15 @@ TEST_F(StdStringLibTest, ConcatRepeatExec) {
     EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            String a = std::concat("ab", "cd");
-            StringView va = a.view();
+            string a = std::concat("ab", "cd");
+            string_view va = a.view();
             if (va == sv("abcd")) { a.destroy(); return 0; }
             a.destroy();
-            String r = std::repeat("ab", 3);
-            StringView vr = r.view();
+            string r = std::repeat("ab", 3);
+            string_view vr = r.view();
             if (vr == sv("ababab")) { r.destroy(); return 0; }
             r.destroy();
-            String z = std::repeat("ab", 0);
+            string z = std::repeat("ab", 0);
             if (z.len == 0) { z.destroy(); return 0; }
             z.destroy();
             return 9;
@@ -190,11 +190,11 @@ TEST_F(StdStringLibTest, BuilderIdiomExec) {
     EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            String b = String::new("");
+            string b = string::new("");
             b.append(sv("x"));
             b.push('y');
             if (b.len != 2) { b.destroy(); return 1; }
-            StringView v = b.view();
+            string_view v = b.view();
             if (v == sv("xy")) { b.destroy(); return 0; }
             b.destroy();
             return 9;
@@ -206,8 +206,8 @@ TEST_F(StdStringLibTest, Utf8SubExec) {
     EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            StringView s = sv("héllo");
-            StringView t = std::utf8_sub(s, 1, 2);
+            string_view s = sv("héllo");
+            string_view t = std::utf8_sub(s, 1, 2);
             if (t == sv("él")) { return 0; }
             return 9;
         }
@@ -219,9 +219,9 @@ TEST_F(StdStringLibTest, SplitDynamicEmptySepPanicPath) {
     std::string ir = cdd_test::compileIRWithImports(R"(
         import std.string;
         int32 main() {
-            String e = String::new("");
-            StringView sep = e.view();
-            StringView[] parts = std::split("a", sep);
+            string e = string::new("");
+            string_view sep = e.view();
+            string_view[] parts = std::split("a", sep);
             std::split_destroy(parts);
             e.destroy();
             return 0;

@@ -40,7 +40,7 @@ TEST_F(StringLiteralE2E, LiteralIsConstCharPointer) {
 TEST_F(StringLiteralE2E, NoImplicitLiteralToLibraryView) {
     auto result = cdd_test::analyzeSourceWithImports(R"(
         import std.string;
-        int32 main() { StringView v = "abc"; return 0; }
+        int32 main() { string_view v = "abc"; return 0; }
     )", "lit_bad1.cdd");
     EXPECT_TRUE(result.hasErrors);
 }
@@ -49,7 +49,7 @@ TEST_F(StringLiteralE2E, LibraryViewFromLiteral) {
     EXPECT_EQ(cdd_test::runSourceWithImports(R"(
         import std.string;
         int32 main() {
-            StringView v = sv("abc");
+            string_view v = sv("abc");
             if (v.len != 3) { return 1; }
             return 0;
         }
@@ -60,7 +60,7 @@ TEST_F(StringLiteralE2E, RangeForOnLibraryStructRejected) {
     auto result = cdd_test::analyzeSourceWithImports(R"(
         import std.string;
         int32 main() {
-            StringView v = sv("abc");
+            string_view v = sv("abc");
             for (char c : v) { }
             return 0;
         }
@@ -72,8 +72,8 @@ TEST_F(StringLiteralE2E, SliceSyntaxOnLibraryStructRejected) {
     auto result = cdd_test::analyzeSourceWithImports(R"(
         import std.string;
         int32 main() {
-            StringView v = sv("abc");
-            StringView t = v[0:1];
+            string_view v = sv("abc");
+            string_view t = v[0:1];
             return 0;
         }
     )", "lit_bad3.cdd");

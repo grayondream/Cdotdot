@@ -12,21 +12,21 @@ extern void abort();
 
 export namespace std {
 
-void fail(StringView message) {
+void fail(string_view message) {
     dprintf(2, "test failure: %.*s\n", (int32)message.len, message.data);
     abort();
 }
 
-void expect(bool condition, StringView message) {
+void expect(bool condition, string_view message) {
     if (!condition) {
         fail(message);
     }
 }
 
-void expect_eq_i64(int64 actual, int64 expected, StringView message) {
+void expect_eq_i64(int64 actual, int64 expected, string_view message) {
     if (actual != expected) {
-        String a = to_string_i64(actual, 10);
-        String e = to_string_i64(expected, 10);
+        string a = to_string_i64(actual, 10);
+        string e = to_string_i64(expected, 10);
         dprintf(2, "test failure: %.*s (actual=%.*s expected=%.*s)\n",
                 (int32)message.len, message.data,
                 (int32)a.len, a.data,
@@ -37,7 +37,7 @@ void expect_eq_i64(int64 actual, int64 expected, StringView message) {
     }
 }
 
-void expect_eq_str(StringView actual, StringView expected, StringView message) {
+void expect_eq_str(string_view actual, string_view expected, string_view message) {
     if (!(actual == expected)) {
         dprintf(2, "test failure: %.*s (actual=%.*s expected=%.*s)\n",
                 (int32)message.len, message.data,
@@ -52,7 +52,7 @@ void expect(bool condition, const char* message) { expect(condition, sv(message)
 void expect_eq_i64(int64 actual, int64 expected, const char* message) {
     expect_eq_i64(actual, expected, sv(message));
 }
-void expect_eq_str(StringView actual, StringView expected, const char* message) {
+void expect_eq_str(string_view actual, string_view expected, const char* message) {
     expect_eq_str(actual, expected, sv(message));
 }
 void expect_eq_str(const char* actual, const char* expected, const char* message) {

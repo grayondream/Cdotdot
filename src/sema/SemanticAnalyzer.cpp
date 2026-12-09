@@ -4652,9 +4652,9 @@ bool SemanticAnalyzer::tryAnalyzeFormatCall(CallExprAST& node) {
     node.isFormat = true;
     node.printArgKinds = std::move(kinds);
 
-    Type* stringType = resolveTypeByName("String");
+    Type* stringType = resolveTypeByName("string");
     if (!stringType) {
-        emitError("format requires std.string (type 'String' is not visible)",
+        emitError("format requires std.string (type 'string' is not visible)",
                   node);
         return true;
     }
@@ -4671,7 +4671,7 @@ bool SemanticAnalyzer::tryAnalyzeFormatCall(CallExprAST& node) {
     auto* adoptFn = static_cast<FunctionType*>(adopt->type);
     if (!adoptFn->returnType ||
         !typesIdentical(stripTypedef(adoptFn->returnType), stripTypedef(stringType))) {
-        emitError("format: string_adopt must return the visible 'String' type",
+        emitError("format: string_adopt must return the visible 'string' type",
                   node);
         return true;
     }

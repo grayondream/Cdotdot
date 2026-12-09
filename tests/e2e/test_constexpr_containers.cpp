@@ -481,7 +481,7 @@ TEST_F(ConstexprContainersTest, HashSetTableIsReadableAtRuntime) {
 }
 
 TEST_F(ConstexprContainersTest, MapTableIsReadableAtRuntime) {
-    // Ruling: CT HashMap with library StringView keys is part of the Task 10
+    // Ruling: CT HashMap with library string_view keys is part of the Task 10
     // CT redesign; keep the table-materialization coverage on int32 keys here.
     EXPECT_EQ(runWithImports(R"(
         import std.vec;

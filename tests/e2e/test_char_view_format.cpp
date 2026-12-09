@@ -112,7 +112,7 @@ TEST_F(CharViewFormatE2E, PrintAndFormatNulSafe) {
             V v;
             v.data = "a\0b";
             v.len = 3;
-            String s = format("{}", v);
+            string s = format("{}", v);
             defer s.destroy();
             if (s.len != 3) { return 1; }
             if (s[0] != 'a') { return 2; }
@@ -128,7 +128,7 @@ TEST_F(CharViewFormatE2E, RejectsAggregateWithoutLen) {
     auto result = cdd_test::analyzeSourceWithImports(R"(
         import std.string;
         struct W { const char* data; };
-        int32 main() { W w; String s = format("{}", w); return 0; }
+        int32 main() { W w; string s = format("{}", w); return 0; }
     )", "charview_bad.cdd");
     EXPECT_TRUE(result.hasErrors);
 }

@@ -1,13 +1,13 @@
-// ===== std.path — portable-ish path String helpers =====
+// ===== std.path — portable-ish path string helpers =====
 // Import with `import std.path;`. These are lexical operations: no filesystem
-// access, no allocation except join() (returns an owned String).
+// access, no allocation except join() (returns an owned string).
 module std.path;
 
 import std.string;
 
 export namespace std {
 
-StringView separator() {
+string_view separator() {
     compile_time.if (compile_time.target.os == "windows") {
         return sv("\\");
     }
@@ -22,7 +22,7 @@ bool is_sep(int32 c) {
     return false;
 }
 
-isize last_separator(StringView s) {
+isize last_separator(string_view s) {
     isize i = (isize)s.len - 1;
     while (i >= 0) {
         if (is_sep((int32)s.char_at((usize)i))) {
@@ -33,7 +33,7 @@ isize last_separator(StringView s) {
     return -1;
 }
 
-StringView basename(StringView s) {
+string_view basename(string_view s) {
     isize at = last_separator(s);
     if (at < 0) {
         return s;
@@ -41,7 +41,7 @@ StringView basename(StringView s) {
     return s.sub((usize)(at + 1), s.len);
 }
 
-StringView dirname(StringView s) {
+string_view dirname(string_view s) {
     isize at = last_separator(s);
     if (at < 0) {
         return sv("");
@@ -53,7 +53,7 @@ StringView dirname(StringView s) {
 }
 
 // Extension including the dot, or "" when there is none.
-StringView extension(StringView s) {
+string_view extension(string_view s) {
     isize slash = last_separator(s);
     isize dot = s.rfind(sv("."));
     if (dot <= slash || dot < 0) {
@@ -62,7 +62,7 @@ StringView extension(StringView s) {
     return s.sub((usize)dot, s.len);
 }
 
-StringView stem(StringView s) {
+string_view stem(string_view s) {
     isize slash = last_separator(s);
     isize dot = s.rfind(sv("."));
     if (dot <= slash || dot < 0) {
@@ -71,7 +71,7 @@ StringView stem(StringView s) {
     return s.sub(0, (usize)dot);
 }
 
-bool is_absolute(StringView s) {
+bool is_absolute(string_view s) {
     if (s.len == 0) {
         return false;
     }
@@ -87,11 +87,11 @@ bool is_absolute(StringView s) {
 }
 
 // Join two lexical paths. An absolute right-hand side wins.
-String join(StringView a, StringView b) {
+string join(string_view a, string_view b) {
     if (is_absolute(b) || a.len == 0) {
-        return String::new(b);
+        return string::new(b);
     }
-    String out = String::new(a);
+    string out = string::new(a);
     if (!is_sep((int32)a.char_at(a.len - 1))) {
         out.append(separator());
     }
@@ -99,11 +99,11 @@ String join(StringView a, StringView b) {
     return out;
 }
 
-StringView basename(const char* s) { return basename(sv(s)); }
-StringView dirname(const char* s) { return dirname(sv(s)); }
-StringView extension(const char* s) { return extension(sv(s)); }
-StringView stem(const char* s) { return stem(sv(s)); }
+string_view basename(const char* s) { return basename(sv(s)); }
+string_view dirname(const char* s) { return dirname(sv(s)); }
+string_view extension(const char* s) { return extension(sv(s)); }
+string_view stem(const char* s) { return stem(sv(s)); }
 bool is_absolute(const char* s) { return is_absolute(sv(s)); }
-String join(const char* a, const char* b) { return join(sv(a), sv(b)); }
+string join(const char* a, const char* b) { return join(sv(a), sv(b)); }
 
 } // namespace std

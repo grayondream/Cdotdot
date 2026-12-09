@@ -63,8 +63,8 @@ void section_types() {
     char16* u16str  = u"hi";       // u"..." -> char16*
     char32* u32str  = U"hi";       // U"..." -> char32*
     char32* wstr    = L"hi";       // L"..." -> 32 位 code unit
-    StringView raw  = sv(R"(raw)");   // 原始字符串
-    StringView rawd = sv(R"tag(raw)tag");
+    string_view raw  = sv(R"(raw)");   // 原始字符串
+    string_view rawd = sv(R"tag(raw)tag");
     float64 hexA    = 0x1p3;       // 十六进制浮点
     float64 hexB    = 0x1.8p1;
     float64 hexC    = 0x.8p1;
@@ -89,8 +89,8 @@ void section_types() {
     check(wc == 'A' && uc == 'A' && uc32 == 'A' && u8c == 'A',
           "character literal prefixes");
     check(u16str[0] == 'h' && u32str[0] == 'h' && wstr[0] == 'h',
-          "wide / UTF String prefixes");
-    check(raw[0] == 'r' && rawd[0] == 'r', "raw String / delimiter");
+          "wide / UTF string prefixes");
+    check(raw[0] == 'r' && rawd[0] == 'r', "raw string / delimiter");
     check(hexA == 8.0 && hexB == 3.0 && hexC == 1.0, "hex float literals");
     println("  f16={} f128={} f32={} f64={}", h, q, f, d);
 }
@@ -368,7 +368,7 @@ void section_arrays_slice() {
 }
 
 // ---------------------------------------------------------------------------
-// 10. 字符串：StringView（零拷贝视图）/ String（深拷贝所有权）/ format / split
+// 10. 字符串：string_view（零拷贝视图）/ string（深拷贝所有权）/ format / split
 // ---------------------------------------------------------------------------
 class Greeter {
 public:
@@ -378,52 +378,52 @@ public:
 
 void section_Strings() {
     println("== 10. Strings ==");
-    StringView view = sv("hello");
-    check(view.len == 5, "StringView.len");
-    StringView uni = sv("h\xc3\xa9llo");
+    string_view view = sv("hello");
+    check(view.len == 5, "string_view.len");
+    string_view uni = sv("h\xc3\xa9llo");
     check(uni.len == 6 && uni.char_count() == 5, "UTF-8 len vs char_count");
     check(view.find(sv("ll")) == 2, "find");
     check(view.sub(1, 3) == sv("el"), "sub");
-    const char* cp = view.data;                     // StringView -> const char* (read-only)
-    check(cp[0] == 'h' && view.data[0] == 'h', "StringView -> const char* / .data");
+    const char* cp = view.data;                     // string_view -> const char* (read-only)
+    check(cp[0] == 'h' && view.data[0] == 'h', "string_view -> const char* / .data");
 
-    String s = String::new("ab");               // 所有权字符串
+    string s = string::new("ab");               // 所有权字符串
     s.append(sv("cd"));
     s.push('!');
-    check(s.len == 5 && s[2] == 'c', "String.append/push/subscript");
-    check(s.capacity() >= 5, "String.capacity property/method");
-    check(s.data[0] == 'a', "String.data");
-    StringView back = s.view();                      // String → StringView
-    check(back == sv("abcd!"), "String -> StringView");
+    check(s.len == 5 && s[2] == 'c', "string.append/push/subscript");
+    check(s.capacity() >= 5, "string.capacity property/method");
+    check(s.data[0] == 'a', "string.data");
+    string_view back = s.view();                      // string → string_view
+    check(back == sv("abcd!"), "string -> string_view");
     s.destroy();
     s.destroy();                               // 双销毁安全
     check(s.len == 0, "destroy zeroes");
 
-    String f = format("x={} y={}", 7, -3);     // format 返回新 String
-    StringView fv = f.view();                        // String → StringView 投影
+    string f = format("x={} y={}", 7, -3);     // format 返回新 string
+    string_view fv = f.view();                        // string → string_view 投影
     check(fv == "x=7 y=-3", "format basic");
-    String g = format("{:x} {:X} {:o} {:b}", 255, 255, 8, 5);
-    StringView gv = g.view();
+    string g = format("{:x} {:X} {:o} {:b}", 255, 255, 8, 5);
+    string_view gv = g.view();
     check(gv == "ff FF 10 101", "format int specs");
-    String h = format("{:>5}|{:<5}|", 42, 42);
-    StringView hv = h.view();
+    string h = format("{:>5}|{:<5}|", 42, 42);
+    string_view hv = h.view();
     check(hv == "   42|42   |", "format width/align");
-    String k = format("{:.2f} {:e}", 3.14159, 31415.926);
-    StringView kv = k.view();
+    string k = format("{:.2f} {:e}", 3.14159, 31415.926);
+    string_view kv = k.view();
     check(kv == "3.14 3.141593e+04", "format float");
-    String esc = format("{{a}}");
-    StringView ev = esc.view();
+    string esc = format("{{a}}");
+    string_view ev = esc.view();
     check(ev == "{a}", "format escape");
     f.destroy(); g.destroy(); h.destroy(); k.destroy(); esc.destroy();
 
-    StringView[] parts = std::split("a,b,c", ","); // 零拷贝视图数组
+    string_view[] parts = std::split("a,b,c", ","); // 零拷贝视图数组
     check(parts.len == 3 && parts[1] == sv("b"), "split");
     std::split_destroy(parts);
 
     Greeter gr;
     gr.id = 1;
-    String viaToString = format("{}", gr);     // 自定义 to_String()
-    StringView tv = viaToString.view();
+    string viaToString = format("{}", gr);     // 自定义 to_String()
+    string_view tv = viaToString.view();
     check(tv == sv("Greeter!"), "format to_String");
     viaToString.destroy();
 }
@@ -924,7 +924,7 @@ public:
     int32 operator()(int32 x) { return x + 1; }
 };
 
-const char* g_text = "global StringView";
+const char* g_text = "global string_view";
 
 void section_declarations() {
     println("== 26. declarators / static members / member operators ==");
@@ -953,7 +953,7 @@ void section_declarations() {
     ops.data[1] = 1;
     check(ops[0] + ops[1] == 42, "member operator[]");
     check(ops(41) == 42, "member operator()");
-    check(sv(g_text).len == 17, "global StringView");
+    check(sv(g_text).len == 18, "global string_view");
 }
 
 // 全局 f() 已在文件前部定义（第 13 节 namespace 隔离用）
@@ -988,8 +988,8 @@ void section_p1p2_syntax() {
     int32 a[3] = {42, 0, 0};
     check(p12First(a) == 42, "C99 array parameter qualifier");
 
-    StringView joined = sv("ab" "cd");
-    check(joined.len == 4 && joined[3] == 'd', "adjacent String literals");
+    string_view joined = sv("ab" "cd");
+    check(joined.len == 4 && joined[3] == 'd', "adjacent string literals");
 
     p12Deep = p12Ret;
     check(p12Deep(0)(41) == 42, "deep nested declarator");

@@ -133,12 +133,12 @@ TEST_F(StdTextTest, ParseAndRenderIntegers) {
             uint64 u = 0;
             if (!std::parse_u64("11111111", 2, &u) || u != 255) return 3;
             if (std::parse_i32("12x", &i)) return 4;
-            String s = std::to_string_i64(-255, 16);
-            StringView vs = s.view();
+            string s = std::to_string_i64(-255, 16);
+            string_view vs = s.view();
             if (vs != sv("-ff")) return 5;
             s.destroy();
-            String t = std::to_string_i64(42, 10);
-            StringView tv = t.view();
+            string t = std::to_string_i64(42, 10);
+            string_view tv = t.view();
             if (tv != sv("42")) return 6;
             t.destroy();
             float64 f = 0.0;
@@ -164,8 +164,8 @@ TEST_F(StdTextTest, ParseOverflowAndTrailingJunkRejected) {
             float64 f = 0.0;
             if (std::parse_float64("12x", &f)) return 6;
             if (std::parse_float64("1e999999999", &f)) return 7;
-            String s = std::to_string_u64(18446744073709551615ul, 10);
-            StringView vs = s.view();
+            string s = std::to_string_u64(18446744073709551615ul, 10);
+            string_view vs = s.view();
             if (vs != sv("18446744073709551615")) return 8;
             s.destroy();
             return 0;
@@ -178,7 +178,7 @@ TEST_F(StdTextTest, HashBytesMatchesStringForUtf8) {
         import std.hash;
         import std.string;
         int32 main() {
-            StringView s = sv("é");
+            string_view s = sv("é");
             uint64 a = std::hash_string_bytes(s.data, s.len);
             uint64 b = std::hash_bytes((void*)s.data, s.len);
             return a == b ? 0 : 1;
@@ -201,8 +201,8 @@ TEST_F(StdTextTest, AsciiAndPath) {
             if (std::dirname("/tmp/a.txt") != sv("/tmp")) return 6;
             if (std::extension("a.txt") != sv(".txt")) return 7;
             if (std::stem("a.txt") != sv("a")) return 8;
-            String j = std::join("/tmp", "data/file.bin");
-            StringView jv = j.view();
+            string j = std::join("/tmp", "data/file.bin");
+            string_view jv = j.view();
             if (jv != sv("/tmp/data/file.bin")) return 9;
             j.destroy();
             return 0;

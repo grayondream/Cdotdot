@@ -19,7 +19,7 @@ extern void* memmove(void* dst, const void* src, usize n);
 
 // ===== manual string_view (library type; compiler only knows "..." ) =====
 
-export struct StringView {
+export struct string_view {
     const char* data;
     usize len;
 
@@ -48,14 +48,14 @@ export struct StringView {
         return this->data[i];
     }
 
-    StringView sub(usize begin, usize end) {
+    string_view sub(usize begin, usize end) {
         if (begin > end || end > this->len) {
             panic("string_view.sub: out of bounds");
         }
-        return (StringView){ this->data + begin, end - begin };
+        return (string_view){ this->data + begin, end - begin };
     }
 
-    isize find(StringView needle) {
+    isize find(string_view needle) {
         if (needle.len == 0) return 0;
         if (needle.len > this->len) return -1;
         usize i = 0;
@@ -68,7 +68,7 @@ export struct StringView {
         return -1;
     }
 
-    isize rfind(StringView needle) {
+    isize rfind(string_view needle) {
         if (needle.len == 0) return (isize)this->len;
         if (needle.len > this->len) return -1;
         isize i = (isize)(this->len - needle.len);
@@ -86,16 +86,16 @@ export struct StringView {
     const char[] chars() { return slice_from(this->data, this->len); }
 };
 
-export StringView sv(const char* s) {
-    StringView out;
+export string_view sv(const char* s) {
+    string_view out;
     if (s == nullptr) { out.data = nullptr; out.len = 0; return out; }
     out.data = s;
     out.len = strlen(s);
     return out;
 }
 
-export StringView sv(const char* p, usize len) {
-    StringView out;
+export string_view sv(const char* p, usize len) {
+    string_view out;
     out.data = p;
     out.len = len;
     return out;
@@ -103,40 +103,40 @@ export StringView sv(const char* p, usize len) {
 
 // Free comparison operators (member operators on a value-returning method
 // would require calling a method on an rvalue aggregate).
-export bool operator==(StringView a, StringView b) {
+export bool operator==(string_view a, string_view b) {
     if (a.len != b.len) return false;
     if (a.len == 0) return true;
     return memcmp(a.data, b.data, a.len) == 0;
 }
-export bool operator!=(StringView a, StringView b) { return !(a == b); }
+export bool operator!=(string_view a, string_view b) { return !(a == b); }
 
 // Free comparison overloads keep `v == "literal"` working without putting
 // overloaded methods on the struct (CDD rejects overloaded instance methods).
-export bool operator==(StringView a, const char* b) { return a == sv(b); }
-export bool operator!=(StringView a, const char* b) { return a != sv(b); }
+export bool operator==(string_view a, const char* b) { return a == sv(b); }
+export bool operator!=(string_view a, const char* b) { return a != sv(b); }
 // ===== manual owning string (explicit clone/destroy; no compiler hooks) =====
 
-export struct String {
+export struct string {
     char* data;
     usize len;
     usize cap;
 
-    static String new(StringView s) {
+    static string new(string_view s) {
         usize need = s.len + 1;
         if (need < 1) need = 1;
         char* data = (char*)malloc(need);
-        if (data == nullptr) { return (String){nullptr, 0, 0}; }
+        if (data == nullptr) { return (string){nullptr, 0, 0}; }
         if (s.len > 0 && s.data != nullptr) {
             memcpy(data, s.data, s.len);
         }
         data[s.len] = 0;
-        return (String){data, s.len, need};
+        return (string){data, s.len, need};
     }
 
-    static String new(const char* s) { return String::new(sv(s)); }
+    static string new(const char* s) { return string::new(sv(s)); }
 
-    static String adopt(char* data, usize len, usize cap) {
-        return (String){data, len, cap};
+    static string adopt(char* data, usize len, usize cap) {
+        return (string){data, len, cap};
     }
 
     void destroy() {
@@ -146,9 +146,9 @@ export struct String {
         this->cap = 0;
     }
 
-    String clone() { return String::new(this->view()); }
+    string clone() { return string::new(this->view()); }
 
-    void append(StringView s) {
+    void append(string_view s) {
         if (s.len == 0) return;
         usize need = this->len + s.len + 1;
         char* src = (char*)s.data;
@@ -181,63 +181,63 @@ export struct String {
     void push(char c) {
         char buf[1];
         buf[0] = c;
-        StringView one;
+        string_view one;
         one.data = &buf[0];
         one.len = 1;
         this->append(one);
     }
 
-    StringView view() { return (StringView){this->data, this->len}; }
+    string_view view() { return (string_view){this->data, this->len}; }
     char* c_str() { return this->data; }
     usize capacity() { return this->cap; }
     char& operator[](usize i) { return this->data[i]; }
     char[] chars() { return slice_from(this->data, this->len); }
 
-    StringView sub(usize begin, usize end) {
+    string_view sub(usize begin, usize end) {
         if (begin > end || end > this->len) {
             panic("string.sub: out of bounds");
         }
-        return (StringView){this->data + begin, end - begin};
+        return (string_view){this->data + begin, end - begin};
     }
 
-    isize find(StringView needle) {
-        StringView v;
+    isize find(string_view needle) {
+        string_view v;
         v.data = this->data;
         v.len = this->len;
         return v.find(needle);
     }
 
-    isize rfind(StringView needle) {
-        StringView v;
+    isize rfind(string_view needle) {
+        string_view v;
         v.data = this->data;
         v.len = this->len;
         return v.rfind(needle);
     }
 
     char char_at(usize i) {
-        StringView v;
+        string_view v;
         v.data = this->data;
         v.len = this->len;
         return v.char_at(i);
     }
 
     usize char_len_at(usize i) {
-        StringView v;
+        string_view v;
         v.data = this->data;
         v.len = this->len;
         return v.char_len_at(i);
     }
 
     usize char_count() {
-        StringView v;
+        string_view v;
         v.data = this->data;
         v.len = this->len;
         return v.char_count();
     }
 };
 
-export String string_adopt(char* data, usize len, usize cap) {
-    return String::adopt(data, len, cap);
+export string string_adopt(char* data, usize len, usize cap) {
+    return string::adopt(data, len, cap);
 }
 
 bool valid_utf8_impl(const char* p, usize n) {
@@ -280,14 +280,14 @@ bool valid_utf8_impl(const char* p, usize n) {
     return true;
 }
 
-export StringView sv_checked(const char* p, usize len) {
+export string_view sv_checked(const char* p, usize len) {
     if (!valid_utf8_impl(p, len)) {
         panic("string_view: invalid UTF-8");
     }
     return sv(p, len);
 }
 
-export StringView sv_checked(const char* s) {
+export string_view sv_checked(const char* s) {
     if (s == nullptr) return sv(nullptr, 0);
     usize n = strlen(s);
     if (!valid_utf8_impl(s, n)) {
@@ -300,7 +300,7 @@ export namespace std {
 
 // ----- split (zero-copy views; caller frees the array) -----
 
-StringView[] split(StringView s, StringView sep) {
+string_view[] split(string_view s, string_view sep) {
     if (sep.len == 0) { panic("split: empty separator"); }
 
     usize count = 1;
@@ -314,15 +314,15 @@ StringView[] split(StringView s, StringView sep) {
         }
     }
 
-    StringView* out = (StringView*)malloc(count * compile_time.size_of(StringView));
-    if (out == nullptr) { return slice_from((StringView*)nullptr, 0); }
+    string_view* out = (string_view*)malloc(count * compile_time.size_of(string_view));
+    if (out == nullptr) { return slice_from((string_view*)nullptr, 0); }
 
     usize part = 0;
     usize partStart = 0;
     i = 0;
     while (i + sep.len <= s.len) {
         if (s.sub(i, i + sep.len) == sep) {
-            StringView v;
+            string_view v;
             v.data = s.data + partStart;
             v.len = i - partStart;
             out[part] = v;
@@ -333,72 +333,72 @@ StringView[] split(StringView s, StringView sep) {
             i = i + 1;
         }
     }
-    StringView tail;
+    string_view tail;
     tail.data = s.data + partStart;
     tail.len = s.len - partStart;
     out[part] = tail;
     return slice_from(out, count);
 }
 
-StringView[] split(const char* s, const char* sep) {
+string_view[] split(const char* s, const char* sep) {
     return split(sv(s), sv(sep));
 }
-StringView[] split(StringView s, const char* sep) { return split(s, sv(sep)); }
-StringView[] split(const char* s, StringView sep) { return split(sv(s), sep); }
+string_view[] split(string_view s, const char* sep) { return split(s, sv(sep)); }
+string_view[] split(const char* s, string_view sep) { return split(sv(s), sep); }
 
-void split_destroy(StringView[] parts) {
+void split_destroy(string_view[] parts) {
     if (parts.len == 0) return;
     free((void*)slice_data(parts));
 }
 
 // ----- 谓词 -----
 
-bool contains(StringView s, StringView sub) {
+bool contains(string_view s, string_view sub) {
     return s.find(sub) >= 0;
 }
-bool contains(StringView s, const char* sub) { return contains(s, sv(sub)); }
+bool contains(string_view s, const char* sub) { return contains(s, sv(sub)); }
 
-bool starts_with(StringView s, StringView prefix) {
+bool starts_with(string_view s, string_view prefix) {
     return s.find(prefix) == 0;
 }
-bool starts_with(StringView s, const char* prefix) { return starts_with(s, sv(prefix)); }
+bool starts_with(string_view s, const char* prefix) { return starts_with(s, sv(prefix)); }
 
-bool ends_with(StringView s, StringView suffix) {
+bool ends_with(string_view s, string_view suffix) {
     if (suffix.len > s.len) { return false; }
-    StringView tail = s.sub(s.len - suffix.len, s.len);
+    string_view tail = s.sub(s.len - suffix.len, s.len);
     return tail == suffix;
 }
-bool ends_with(StringView s, const char* suffix) { return ends_with(s, sv(suffix)); }
+bool ends_with(string_view s, const char* suffix) { return ends_with(s, sv(suffix)); }
 
 // ----- 裁剪（零拷贝视图） -----
 
-StringView trim_left(StringView s) {
+string_view trim_left(string_view s) {
     usize i = 0;
     while (i < s.len && isspace(s.char_at(i))) {
         i = i + 1;
     }
     return s.sub(i, s.len);
 }
-StringView trim_left(const char* s) { return trim_left(sv(s)); }
+string_view trim_left(const char* s) { return trim_left(sv(s)); }
 
-StringView trim_right(StringView s) {
+string_view trim_right(string_view s) {
     usize n = s.len;
     while (n > 0 && isspace(s.char_at(n - 1))) {
         n = n - 1;
     }
     return s.sub(0, n);
 }
-StringView trim_right(const char* s) { return trim_right(sv(s)); }
+string_view trim_right(const char* s) { return trim_right(sv(s)); }
 
-StringView trim(StringView s) {
+string_view trim(string_view s) {
     return trim_left(trim_right(s));
 }
-StringView trim(const char* s) { return trim(sv(s)); }
+string_view trim(const char* s) { return trim(sv(s)); }
 
 // ----- 拼接（新分配，调用方 destroy） -----
 
-String join(StringView[] parts, StringView sep) {
-    String out = String::new(sv(""));
+string join(string_view[] parts, string_view sep) {
+    string out = string::new(sv(""));
     usize n = parts.len;
     usize i = 0;
     while (i < n) {
@@ -410,17 +410,17 @@ String join(StringView[] parts, StringView sep) {
     }
     return out;
 }
-String join(StringView[] parts, const char* sep) { return join(parts, sv(sep)); }
+string join(string_view[] parts, const char* sep) { return join(parts, sv(sep)); }
 
-String concat(StringView a, StringView b) {
-    String out = String::new(a);
+string concat(string_view a, string_view b) {
+    string out = string::new(a);
     out.append(b);
     return out;
 }
-String concat(const char* a, const char* b) { return concat(sv(a), sv(b)); }
+string concat(const char* a, const char* b) { return concat(sv(a), sv(b)); }
 
-String repeat(StringView s, usize n) {
-    String out = String::new(sv(""));
+string repeat(string_view s, usize n) {
+    string out = string::new(sv(""));
     usize i = 0;
     while (i < n) {
         out.append(s);
@@ -428,11 +428,11 @@ String repeat(StringView s, usize n) {
     }
     return out;
 }
-String repeat(const char* s, usize n) { return repeat(sv(s), n); }
+string repeat(const char* s, usize n) { return repeat(sv(s), n); }
 
 // ----- UTF-8 码点切片（零拷贝视图） -----
 
-StringView utf8_sub(StringView s, usize start_cp, usize len_cp) {
+string_view utf8_sub(string_view s, usize start_cp, usize len_cp) {
     usize byteStart = 0;
     usize i = 0;
     while (i < start_cp && byteStart < s.len) {
@@ -447,7 +447,7 @@ StringView utf8_sub(StringView s, usize start_cp, usize len_cp) {
     }
     return s.sub(byteStart, byteEnd);
 }
-StringView utf8_sub(const char* s, usize start_cp, usize len_cp) {
+string_view utf8_sub(const char* s, usize start_cp, usize len_cp) {
     return utf8_sub(sv(s), start_cp, len_cp);
 }
 

@@ -1,4 +1,4 @@
-// Manual std.string types: StringView/String, explicit ownership.
+// Manual std.string types: string_view/string, explicit ownership.
 
 #include <gtest/gtest.h>
 
@@ -179,7 +179,7 @@ TEST_F(StdStringManualTest, ViewBasicsExec) {
     EXPECT_EQ(runWithImports(R"(
         import std.string;
         int32 main() {
-            StringView v = sv("hello");
+            string_view v = sv("hello");
             if (v.len != 5) { return 1; }
             if (v.data[0] != 'h') { return 2; }
             if (v.char_at(1) != 'e') { return 3; }
@@ -192,7 +192,7 @@ TEST_F(StdStringManualTest, ViewBasicsExec) {
             if (!(v == "hello")) { return 10; }
             if (v.find(sv("")) != 0) { return 11; }
             if (v.rfind(sv("")) != 5) { return 12; }
-            StringView e = sv("", 0);
+            string_view e = sv("", 0);
             if (e.len != 0 || e != sv("")) { return 13; }
             if (v.sub(2, 2).len != 0) { return 14; }
             return 0;
@@ -204,7 +204,7 @@ TEST_F(StdStringManualTest, ViewUtf8Exec) {
     EXPECT_EQ(runWithImports(R"(
         import std.string;
         int32 main() {
-            StringView v = sv("h\xc3\xa9llo");
+            string_view v = sv("h\xc3\xa9llo");
             if (v.len != 6) { return 1; }
             if (v.char_count() != 5) { return 2; }
             if (v.char_len_at(0) != 1) { return 3; }
@@ -218,7 +218,7 @@ TEST_F(StdStringManualTest, ViewCharsRangeFor) {
     EXPECT_EQ(runWithImports(R"(
         import std.string;
         int32 main() {
-            StringView v = sv("abc");
+            string_view v = sv("abc");
             int32 n = 0;
             for (char c : v.chars()) { n = n + 1; }
             return n == 3 ? 0 : 1;
@@ -231,7 +231,7 @@ TEST_F(StdStringManualTest, StringBasicsExec) {
     EXPECT_EQ(runWithImports(R"(
         import std.string;
         int32 main() {
-            String s = String::new(sv("ab"));
+            string s = string::new(sv("ab"));
             s.append(sv("cd"));
             s.push('!');
             if (s.len != 5) { return 1; }
@@ -258,8 +258,8 @@ TEST_F(StdStringManualTest, StringCloneIndependent) {
     EXPECT_EQ(runWithImports(R"(
         import std.string;
         int32 main() {
-            String a = String::new(sv("x"));
-            String b = a.clone();
+            string a = string::new(sv("x"));
+            string b = a.clone();
             if (a.data == b.data) { return 1; }
             a.destroy();
             if (b.view() != sv("x")) { return 2; }
@@ -273,8 +273,8 @@ TEST_F(StdStringManualTest, StringCopyIsShallowAndUserOwned) {
     EXPECT_EQ(runWithImports(R"(
         import std.string;
         int32 main() {
-            String a = String::new(sv("x"));
-            String b = a;
+            string a = string::new(sv("x"));
+            string b = a;
             if (a.data != b.data || b.len != 1) { return 1; }
             a.destroy();
             // b still points at the freed buffer: clear the header, don't destroy.
@@ -290,7 +290,7 @@ TEST_F(StdStringManualTest, StringSelfAppend) {
     EXPECT_EQ(runWithImports(R"(
         import std.string;
         int32 main() {
-            String s = String::new(sv("ab"));
+            string s = string::new(sv("ab"));
             s.append(s.view());
             if (s.view() != sv("abab")) { return 1; }
             s.push('c');
@@ -305,7 +305,7 @@ TEST_F(StdStringManualTest, StringNoImplicitCString) {
     auto result = analyzeWithImports(R"(
         import std.string;
         int32 main() {
-            String s = String::new(sv("x"));
+            string s = string::new(sv("x"));
             const char* p = s;
             return 0;
         }
@@ -318,19 +318,19 @@ TEST_F(StdStringManualTest, SplitLibraryExec) {
     EXPECT_EQ(runWithImports(R"(
         import std.string;
         int32 main() {
-            StringView[] parts = std::split(sv("a,b,c"), sv(","));
+            string_view[] parts = std::split(sv("a,b,c"), sv(","));
             if (parts.len != 3) { return 1; }
             if (parts[0] != sv("a")) { return 2; }
             if (parts[1] != sv("b")) { return 3; }
             if (parts[2] != sv("c")) { return 4; }
             std::split_destroy(parts);
 
-            StringView[] tail = std::split(sv("a,"), sv(","));
+            string_view[] tail = std::split(sv("a,"), sv(","));
             if (tail.len != 2) { return 5; }
             if (tail[1].len != 0) { return 6; }
             std::split_destroy(tail);
 
-            StringView[] noSep = std::split("abc", ",");
+            string_view[] noSep = std::split("abc", ",");
             if (noSep.len != 1) { return 7; }
             if (noSep[0] != sv("abc")) { return 8; }
             std::split_destroy(noSep);
@@ -343,8 +343,8 @@ TEST_F(StdStringManualTest, SplitEmptySepCompilesPanic) {
     std::string ir = compileIRWithImports(R"(
         import std.string;
         int32 main() {
-            String e = String::new(sv(""));
-            StringView[] p = std::split(sv("a"), e.view());
+            string e = string::new(sv(""));
+            string_view[] p = std::split(sv("a"), e.view());
             std::split_destroy(p);
             return 0;
         }
@@ -355,7 +355,7 @@ TEST_F(StdStringManualTest, SplitEmptySepCompilesPanic) {
 TEST_F(StdStringManualTest, RejectsLiteralToView) {
     auto result = analyzeWithImports(R"(
         import std.string;
-        int32 main() { StringView v = "abc"; return 0; }
+        int32 main() { string_view v = "abc"; return 0; }
     )", "svlib_bad1.cdd");
     EXPECT_TRUE(result.hasErrors);
 }
@@ -367,7 +367,7 @@ TEST_F(StdStringManualTest, CheckedInvalidCompilesPanicPath) {
             char b[2];
             b[0] = (char)0xFF;
             b[1] = 0;
-            StringView v = sv_checked(&b[0]);
+            string_view v = sv_checked(&b[0]);
             return 0;
         }
     )", "svlib_checked.cdd");
@@ -378,8 +378,8 @@ TEST_F(StdStringManualTest, SubBoundsCompilesPanicPath) {
     std::string ir = compileIRWithImports(R"(
         import std.string;
         int32 main() {
-            StringView v = sv("abc");
-            StringView t = v.sub(2, 1);
+            string_view v = sv("abc");
+            string_view t = v.sub(2, 1);
             return 0;
         }
     )", "svlib_subbad.cdd");

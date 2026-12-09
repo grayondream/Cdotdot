@@ -1,4 +1,4 @@
-// ===== std.parse — String <-> number conversion =====
+// ===== std.parse — string <-> number conversion =====
 // Import with `import std.parse;` and use `std::parse_i32(...)` etc.
 // All parsers are explicit: out-parameters + bool success, no exceptions.
 module std.parse;
@@ -24,7 +24,7 @@ int32 digit_value(int32 c) {
 
 // Parse signed 64-bit integer in [2, 36]. Leading/trailing whitespace is
 // accepted; empty/out-of-range digits return false.
-bool parse_i64(StringView s, int32 base, int64* out) {
+bool parse_i64(string_view s, int32 base, int64* out) {
     if (base < 2 || base > 36) {
         return false;
     }
@@ -78,7 +78,7 @@ bool parse_i64(StringView s, int32 base, int64* out) {
     return true;
 }
 
-bool parse_u64(StringView s, int32 base, uint64* out) {
+bool parse_u64(string_view s, int32 base, uint64* out) {
     if (base < 2 || base > 36) {
         return false;
     }
@@ -127,7 +127,7 @@ bool parse_u64(StringView s, int32 base, uint64* out) {
     return true;
 }
 
-bool parse_i32(StringView s, int32* out) {
+bool parse_i32(string_view s, int32* out) {
     int64 v = 0;
     if (!parse_i64(s, 10, &v)) {
         return false;
@@ -141,7 +141,7 @@ bool parse_i32(StringView s, int32* out) {
     return true;
 }
 
-bool parse_bool(StringView s) {
+bool parse_bool(string_view s) {
     if (s == "true" || s == "1") {
         return true;
     }
@@ -149,7 +149,7 @@ bool parse_bool(StringView s) {
 }
 
 // Decimal float parser (sign, digits, '.', digits, optional e/E exponent).
-bool parse_float64(StringView s, float64* out) {
+bool parse_float64(string_view s, float64* out) {
     usize i = 0;
     while (i < s.len && is_space_char((int32)s.char_at(i))) {
         i = i + 1;
@@ -222,9 +222,9 @@ bool parse_float64(StringView s, float64* out) {
     return true;
 }
 
-// Render an integer in [2, 36] into a fresh String.
-String to_string_i64(int64 value, int32 base) {
-    String out = String::new("");
+// Render an integer in [2, 36] into a fresh string.
+string to_string_i64(int64 value, int32 base) {
+    string out = string::new("");
     if (base < 2 || base > 36) {
         return out;
     }
@@ -253,8 +253,8 @@ String to_string_i64(int64 value, int32 base) {
     return out;
 }
 
-String to_string_u64(uint64 value, int32 base) {
-    String out = String::new("");
+string to_string_u64(uint64 value, int32 base) {
+    string out = string::new("");
     if (base < 2 || base > 36) {
         return out;
     }
@@ -278,19 +278,19 @@ String to_string_u64(uint64 value, int32 base) {
     return out;
 }
 
-String to_string_i32(int32 value, int32 base) {
+string to_string_i32(int32 value, int32 base) {
     return to_string_i64((int64)value, base);
 }
 
-String to_string_float64(float64 value) {
+string to_string_float64(float64 value) {
     // Compact fixed form; scientific notation is intentionally not produced.
-    String out = String::new("");
+    string out = string::new("");
     if (value < 0.0) {
         out.push('-');
         value = -value;
     }
     uint64 whole = (uint64)value;
-    String w = to_string_u64(whole, 10);
+    string w = to_string_u64(whole, 10);
     out.append(w.view());
     w.destroy();
     float64 frac = value - (float64)whole;
