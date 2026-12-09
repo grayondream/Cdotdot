@@ -3,9 +3,9 @@
 > 对应 TODO：**SEM-13 ~ SEM-18**、**FUN-07/10/13/14**、**GEN-06**
 > 状态：`[impl]` 以 `src/sema/SemanticAnalyzer.cpp`、`src/ast/Symbol.cpp`、`src/ast/*.cpp` 为准；`[plan]` 为目标。
 > 总原则：UB 清单对齐 C 标准（SEM-13）；**不引入**所有权/生命周期模型（NG-04）。
-> 旁注（I4 收口，2026-10-11）：`string` 拥有型值语义（深拷贝活值/移动新鲜值/赋值自动释放）
-> 是**单类型特例**，不构成一般所有权模型；`string_view`（原 `str`）悬垂仍是用户责任、无
-> use-after-move 诊断。详见 `docs/superpowers/specs/2026-10-11-string-ownership-design.md`。
+> 旁注（2026-12 迁移）：`string`/`string_view` 已移到 `std.string` 库，是普通手动管理类型；
+> 赋值/传参是浅拷贝，深拷贝用 `clone()`，释放用 `destroy()`。编译器不再有 string 自动深拷贝/
+> 自动清理或一般所有权模型；视图悬垂仍是用户责任。
 
 ## 1. 求值顺序与序列点（SEM-15）`[plan]`
 

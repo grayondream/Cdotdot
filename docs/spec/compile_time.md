@@ -40,12 +40,12 @@ compile_time.if (compile_time.target.os == "linux") {
 
 | 成员 | 类型 | 取值示例 |
 |---|---|---|
-| `compile_time.target.os` | `string_view` | `"linux"`, `"macos"`, `"windows"` |
-| `compile_time.target.arch` | `string_view` | `"x86_64"`, `"aarch64"` |
-| `compile_time.target.cpu` | `string_view` | CPU 名（来自目标三元组/特性） |
-| `compile_time.target.endian` | `string_view` | `"little"` / `"big"` |
+| `compile_time.target.os` | `const char*` | `"linux"`, `"macos"`, `"windows"` |
+| `compile_time.target.arch` | `const char*` | `"x86_64"`, `"aarch64"` |
+| `compile_time.target.cpu` | `const char*` | CPU 名（来自目标三元组/特性） |
+| `compile_time.target.endian` | `const char*` | `"little"` / `"big"` |
 | `compile_time.target.pointer_width` | `usize` | 指针位宽（当前 host 64） |
-| `compile_time.target.triple` | `string_view` | 默认目标三元组 |
+| `compile_time.target.triple` | `const char*` | 默认目标三元组 |
 | `compile_time.target.is("linux")` | `bool` | OS 比较的便捷形式 |
 | `compile_time.target.has_feature("avx2")` | `bool` | host CPU 特性查询 |
 
@@ -56,12 +56,12 @@ compile_time.if (compile_time.target.os == "linux") {
 | 成员 | 类型 | 说明 |
 |---|---|---|
 | `compile_time.build.debug` | `bool` | Debug 构建 |
-| `compile_time.build.optimize` | `string_view` | `"O0".."O3"/"Os"/"Oz"` |
-| `compile_time.build.mode` | `string_view` | `"debug"` / `"release"` |
-| `compile_time.build.compiler` | `string_view` | `"cdd"` |
-| `compile_time.build.host_os` | `string_view` | host OS |
-| `compile_time.build.host_arch` | `string_view` | host 架构 |
-| `compile_time.build.version` | `string_view` | 编译器版本（无 edition，见 NG-06） |
+| `compile_time.build.optimize` | `const char*` | `"O0".."O3"/"Os"/"Oz"` |
+| `compile_time.build.mode` | `const char*` | `"debug"` / `"release"` |
+| `compile_time.build.compiler` | `const char*` | `"cdd"` |
+| `compile_time.build.host_os` | `const char*` | host OS |
+| `compile_time.build.host_arch` | `const char*` | host 架构 |
+| `compile_time.build.version` | `const char*` | 编译器版本（无 edition，见 NG-06） |
 | `compile_time.version.major/minor/patch` | `usize` | 语义化版本分量 |
 | `compile_time.version.at_least("x.y.z")` | `bool` | 版本下限判断 |
 
@@ -78,7 +78,7 @@ compile_time.if (compile_time.target.os == "linux") {
 
 | API | 返回 | 说明 |
 |---|---|---|
-| `compile_time.name_of(T)` | `string_view` | 类型名（`typeToString`） |
+| `compile_time.name_of(T)` | `const char*` | 类型名（`typeToString`） |
 | `compile_time.size_of(T)` / `size_of(expr)` | `usize` | 分配大小；表达式形式按表达式类型 |
 | `compile_time.align_of(T)` / `align_of(expr)` | `usize` | ABI 对齐；表达式形式按表达式类型 |
 | `compile_time.bit_size_of(T)` | `usize` | 位大小 |
@@ -88,8 +88,10 @@ compile_time.if (compile_time.target.os == "linux") {
 | `compile_time.fields_of(T)` | `Slice<FieldInfo>` | 运行时字段表（仅聚合类型） |
 | `compile_time.attributes_of(T)` | `Slice<Attribute>` | 运行时注解读表（当前含 deprecated 标记） |
 
-- `FieldInfo` 内建类型：`{ string_view name; usize offset; usize size; }`。
-- `Attribute` 内建类型：`{ string_view name; }`。
+- `FieldInfo` 内建类型：`{ const char* name; usize offset; usize size; }`（运行时材料化常量）。
+- `Attribute` 内建类型：`{ const char* name; }`（运行时材料化常量）。
+
+编译期字符串常量在内部以 `ConstValue::STR` 参与 `static_assert`/`compile_time.if`/反射计算；它们不是运行时的库 `string`/`string_view` 值。`name_of`/`fields_of`/`attributes_of` 在运行时材料化成 `const char*` 或包含 `const char*` 字段的只读表。`compile_time.format`/`to_string` 仍用于编译期上下文；不要把结果当作可逃逸的运行时库字符串。
 - `fields_of` 包含继承字段（基类字段在前）和位域；位域的 `offset` 当前为 0，
   `size` 为声明类型的存储大小。需要位域精确信息时用 `field_is_bitfield`/
   `field_bit_width_of`；`field_offset_of` 对位域拒绝。
@@ -173,11 +175,11 @@ compile_time.repeat(3) {
 | 能力 | 说明 |
 |---|---|
 | 容器类型 | `std::Vec<T>`、`std::Deque<T>`、`std::HashMap<K,V>`、`std::HashSet<K>` |
-| 元素类型 | int8/16/32/64、uint8/16/32/64、bool、char、float32/64、enum、`string_view` |
+| 元素类型 | int8/16/32/64、uint8/16/32/64、bool、char、float32/64、enum |
 | 控制流 | block/if/while/do/for/break/continue/return，赋值与复合赋值、`++`/`--` |
 | 出参 | `pop(&out)`、`get(key, &out)` 等 `&local` 在调用边界 copy-in/copy-out |
 | 回调 | `HashMap`/`HashSet` 的 hash/equal 与 `Vec::contains/index_of` 的相等函数须可在编译期求值 |
-| 限制 | 任意指针、嵌套容器、`string` 元素、128 位整数常量暂不支持 |
+| 限制 | 任意指针、嵌套容器、库 `string`/`string_view` 元素、128 位整数常量暂不支持 |
 
 - `compile_time` 变量（命名空间或块作用域）可以是上述容器类型；初始值折叠后，
   codegen 物化为私有只读常量：每个底层数组一个常量全局，加一个与运行时 ABI
@@ -218,7 +220,7 @@ compile_time.repeat(3) {
 ```cdd
 compile_time int32 factorial(int32 n) { ... }       // CT + runtime
 compile_time int32 N = factorial(5);                 // implicit read-only
-compile_only DfaTable build_dfa(string_view p) { ... } // CT-only, no symbol
+compile_only DfaTable build_dfa() { ... } // CT-only, no symbol
 ```
 
 - `compile_time` 和 `compile_only` 是上下文关键字，不新增保留字。
@@ -227,11 +229,11 @@ compile_only DfaTable build_dfa(string_view p) { ... } // CT-only, no symbol
 - `compile_only` 函数只存在于编译期：codegen 不发射 `define` 或 `declare`。
 - `compile_only` 仅支持自由函数；禁止方法、模板、lambda、地址、函数指针、字段、闭包、vtable。
 - `compile_only` 返回 `void` 或定长、可平凡拷贝的 CT 值：标量、enum、固定数组、POD record；
-  禁止指针/引用/拥有型 `string`/`string_view`/union/位域/柔性数组/基类槽。
-- `compile_only` 参数允许 CT 值或只读 `string_view`；owning `string` 入参在 v1 的调用重载中仍不接受。禁止指针/引用参数。
+  禁止指针/引用/库 `string`/`string_view`/union/位域/柔性数组/基类槽。
+- `compile_only` 参数只允许 CT 值；禁止指针/引用参数。
 - `compile_only` 体内禁止运行期函数调用、I/O、`volatile`、`atomic`、`asm`、可变全局、
   `thread_local`、`defer`、`compile_time.repeat`；允许 `compile_time`/`compile_only` 调用与
-  纯 `string`/`string_view` 的 `len()`/`char_at()`。
+  运行时库 `string`/`string_view` 不进入 CT 值世界。
 - 调用位置：`compile_time` 变量初始化、`compile_only` 体、`if compile_time` 的 then、
   `compile_time.static_assert`/`compile_time.if` 条件。运行期路径和 `compile_time` 函数体
   的直接调用（不在 `if compile_time` 内）报错。

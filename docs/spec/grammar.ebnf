@@ -267,7 +267,7 @@ primitive-type      = 'void' | 'bool' | 'char'
                     | 'isize' | 'usize'
                     | 'float16' | 'float32' | 'float64' | 'float128'
                     | 'f16' | 'f32' | 'f64' | 'f128'               (* [impl] TYP-04：短拼写 ≡ float16/32/64/128 类型关键字 *)
-                    | 'string_view' | 'string' ;                   (* [impl] P1-06: identifier 特判，非关键字 *)
+                    ;                                                 (* 普通 identifier 类型；`string`/`string_view` 由 std.string 提供 *)
 
 named-type          = qualified-name ;
 record-body         = record-decl | union-decl ;                    (* 内联定义 *)
@@ -310,8 +310,8 @@ while-statement     = 'while' , '(' , expr , ')' , statement ;
 do-while-statement  = 'do' , statement , 'while' , '(' , expr , ')' , ';' ;
 for-statement       = range-for-statement | classic-for-statement ;
 range-for-statement = 'for' , '(' , type , [ reference-suffix ] , identifier , ':' , expr , ')' , statement ;
-(* [impl] 2026-12-02 SG-21: range-for 支持定长数组、T[] Slice、string_view、
-   string；迭代变量可按值或 T& 绑定，range 表达式只求值一次。 *)
+(* [impl] 2026-12-02 SG-21: range-for 支持定长数组、T[] Slice；迭代变量可按值或 T& 绑定，
+   range 表达式只求值一次。库 string/string_view 需要显式 `.chars()` 或库循环。 *)
 classic-for-statement = 'for' , '(' , [ for-init ] , ';' , [ expr ] , ';' , [ expr ] , ')' , statement ;
 for-init            = declaration-statement | expression-statement ;
 

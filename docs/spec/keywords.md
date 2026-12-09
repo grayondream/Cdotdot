@@ -24,7 +24,7 @@
 | `float16` / `float32` / `float64` / `float128` | `[impl]` | 定宽浮点 |
 | `f16` / `f32` / `f64` / `f128` | `[impl]` | TYP-04：与 `float16`/`float32`/`float64`/`float128` 等价的类型关键字；同时是字面量后缀（LEX-15） |
 | `char8` / `char16` / `char32` | `[impl]` | TYP-05：uint8/16/32 别名（非独立名义类型） |
-| `str` / `String` | 非关键字 | `str` 已硬改名 `string_view`（DEC-18）；标准库类型不在词法层保留 |
+| `str` / `string` / `string_view` / `String` | 非关键字 | 标准库类型/普通标识符，不在词法层保留 |
 
 ### 1a. 字面量前缀
 
@@ -136,7 +136,7 @@
 ## 9. 保留策略
 
 1. 本表为**唯一权威**；新增关键字需同步更新 `Lexer.cpp`、`Token.h` 与本文件。
-2. 不以关键字形式复用的标识符：`str`、`String`、`Array` 等标准库类型名保持普通标识符。
+2. 不以关键字形式复用的标识符：`str`、`string`、`string_view`、`String`、`Array` 等标准库类型名保持普通标识符。
 3. 上下文关键字（`using`/`type`/`protected`/`compile_time`）在引入二义性前不改为一等关键字，见 DEC-16。
 4. **DEC-18 已裁决**：移除 `register`/`cast`/`typeof`/`comptime`/`generic` 的 token（已从 `Token.h`、`Lexer.cpp`、`Utils.cpp` 删除）。显式转换改用 `static_cast`/`reinterpret_cast`（LEX-11）；当前类型查询由 `decltype(expr)` 与 `compile_time` 反射承担，旧 `typeof` 拼写不恢复。
 5. `print`/`println`/`assert`/`panic` 是**内建标识符**，不是关键字：它们仍是普通标识符，仅在用户未声明同名函数时由语义分析按内建处理（见 `stdlib.md`）。

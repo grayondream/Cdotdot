@@ -2143,3 +2143,15 @@
 - 保留 C++ 侧 `AnnotationArg::Kind::String` 枚举名（全局改名误伤后修复）。
 - `examples/all_features.cdd` 的全局字符串示例长度按新拼写修正。
 - 验证：聚焦 65/65；全量 **2111/2111**；`all_features` 输出 `ALL FEATURES OK`。
+
+## 2026-12-09 Task 12: 文档与最终验收
+
+- 规范更新：`docs/spec/stdlib.md`（库类型/API/手动所有权/split/format）、`conversions.md`（无 string 隐式转换、字面量 const char*）、`compile_time.md`（反射 const char*、运行时库字符串不进 CT）、`abi.md`（有意 ABI 破坏与库 struct 布局）、`grammar.ebnf`（移除 string 内建类型、range-for 仅数组/slice）、`semantics.md`/`keywords.md`。
+- 设计文档状态改为已实现，并记录临时名、实例方法限制、format 工厂、CT/哈希/内存 API 偏差。
+- 迁移 `benchmarks/cdd/bench_str_append.cdd` 到 `import std.string;` / `string::new` / `sv(...)` / `.len`。
+- 最终验收：
+  - `ctest --test-dir build --output-on-failure`：**2111/2111** 通过。
+  - `build/bin/cdd examples/all_features.cdd -o /tmp/all_features && /tmp/all_features`：退出 0，输出 `ALL FEATURES OK`。
+  - `python3 benchmarks/run.py --quick`：退出 0，16 个 benchmark 的 checksum 全部 `checksum_ok=true`。
+  - 审计：`TypeKind::Str/String`、`StrType/StringType`、`getStrType/getStringType`、`cdd.string.copy/assign`、`str_from_c`、`string.new`、内建 `.len()`/`.data()`、`String/StringView` 均为零输出（库 `capacity()` 与负向测试除外）。
+- 已知取舍：源码/ABI 有意破坏；`string` 浅拷贝、手动 `clone/destroy`；CT 容器 `string_view` 元素用例删除，int32 容器保留；`std.mem::backend_name` 返回 `const char*`；`std.hash` 字符串哈希为 `hash_string_bytes(const char*, usize)`。

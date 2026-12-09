@@ -27,12 +27,14 @@
 | `T[]` (Slice) | `{ ptr, i64 }` | 16(64 位) | 8 | `[impl]` | **目标** `{ptr, usize}`，TYP-12 |
 | `T?` (optional) | `{ i1, T }` | — | — | `[impl]` | `{ bool valid; T value; }`（TYP-13，2026-10-06 落地：判别标志在前） |
 | `result<T,E>` | `{ i1, T, E }` | — | — | `[impl]` | `{ bool ok; T value; E error; }`（DEC-03 裁决，2026-10-06：加判别标志） |
-| `string_view`（原 `str`） | `{ ptr, i64 }` | 16(64 位) | 8 | `[impl]` | 字节视图 `{ptr, len}`（P1-06）；零拷贝语义 |
-| `string` | `{ ptr, i64, i64 }` | 24(64 位) | 8 | `[impl]` | 动态字符串 `{ptr, len, cap}`（P1-06；P1-09 补记 ABI 行，终审 M5） |
+| `string_view`（库类型） | `{ ptr, i64 }` | 16(64 位) | 8 | `[impl]` | `std.string::string_view`；普通 struct，布局 `{const char* data; usize len}` |
+| `string`（库类型） | `{ ptr, i64, i64 }` | 24(64 位) | 8 | `[impl]` | `std.string::string`；普通 struct，布局 `{char* data; usize len; usize cap}`；手动克隆/释放 |
 | `atomic T` | 同 `T` | 同 `T` | 同 `T` | `[impl]` | CON-01：限定符不改布局（仅整型标量）；访问经 LLVM atomic load/store/atomicrmw |
 | `std::Atomic<T>` | `{ T }` | 同 `T` | 同 `T` | `[impl]` | STD-24：单字段封装；布局/对齐与 `T` 相同，无锁字段 |
-| `FieldInfo` | `{ {ptr,i64}, i64, i64 }` | 32(64 位) | 8 | `[impl]` | CT-07 反射内建类型 |
-| `Attribute` | `{ {ptr,i64} }` | 16(64 位) | 8 | `[impl]` | CT-07 反射内建类型 |
+| `FieldInfo` | `{ ptr, i64, i64 }` | 24(64 位) | 8 | `[impl]` | CT-07 反射内建类型；`name` 是 `const char*` |
+| `Attribute` | `{ ptr }` | 8(64 位) | 8 | `[impl]` | CT-07 反射内建类型；`name` 是 `const char*` |
+
+> **有意 ABI 破坏（2026-12）**：`string`/`string_view` 从编译器内建类型迁到 `std.string` 库类型；字面量从 `string_view` 改为 `const char*`。旧 ABI/mangle 不兼容，不提供兼容层。
 
 > `thread_local`（CON-04）：变量存储为 LLVM thread-local 全局（每线程副本）；布局/大小与普通全局一致。
 

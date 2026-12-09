@@ -540,14 +540,6 @@ bool SemanticAnalyzer::typesCompatible(Type* left, Type* right) const {
                               static_cast<OptionalType*>(right)->elementType);
     if (left->kind == TypeKind::Result && right->kind == TypeKind::Result)
         return typesIdentical(left, right);
-    // P1-06 (FMT-03): str is a byte view — implicit str -> char* is allowed
-    // (drops the UTF-8 guarantee and the length). char* -> str is NOT
-    // implicit (length/UTF-8 cannot be recovered; use the str_from_c
-    // builtin). ONE direction only: left is the conversion TARGET, right the
-    // source — callers (VarDecl init, return, init-lists) pass
-    // (target, source); a symmetric rule silently admitted `str s = p;`
-    // with an uninitialized length field (final review C1). The reverse
-    // direction falls through to the final `return false`.
     // P1-06 (FMT-02): string -> str is an implicit (non-owning) view;
     // str -> string is NOT implicit (use string.new).
     // PAR-12 (TYP-19 落点): 聚合是名义类型——struct/class/union 同 kind 必须
@@ -1064,10 +1056,6 @@ Type* SemanticAnalyzer::checkAssignmentTypes(Type* lhs, Type* rhs, ExprAST& node
         }
         return lhsRaw;
     }
-    // P1-06 (FMT-03): str -> char* implicit byte view (drops the UTF-8
-    // guarantee and the length); char* -> str is NOT implicit (use
-    // str_from_c). Targets of type str are same-kind (above).
-
     emitError(DiagnosticCode::SemIncompatibleAssignment,
               "incompatible types in assignment: cannot assign '" + typeToString(rhs) +
                   "' to '" + typeToString(lhs) + "'", node);
@@ -4988,8 +4976,7 @@ void SemanticAnalyzer::visit(CallExprAST& node) {
 
     if (currentFunction && currentFunction->isCompileOnly) {
         static const std::unordered_set<std::string> kRuntimeBuiltins = {
-            "print", "println", "assert", "panic", "format", "split",
-            "split_destroy", "str_from_c",
+            "print", "println", "assert", "panic", "format",
         };
         if (kRuntimeBuiltins.count(node.callee)) {
             emitError("compile_only function '" + currentFunction->name +

@@ -1,3 +1,4 @@
+> **进度快照（2026-12-09，string-as-library 完成）**：Task 1-12 完成；最终 API `string`/`string_view` 位于 `std.string`，编译器只保留 `"..."` → `const char*`。全量 **2111/2111**，`all_features` 输出 `ALL FEATURES OK`，quick benchmark 16/16 checksum 通过；有意的源码/ABI 破坏，未 push。
 > **进度快照（2026-12-09，string-as-library Task 11）**：最终 API 已统一为 `string`/`string_view`；全量 **2111/2111**，`all_features` 输出 `ALL FEATURES OK`。
 > **进度快照（2026-12-08，string-as-library Task 10）**：字面量已改为 `const char*`，内建 `string_view`/`Str` 全部删除；反射名改 `const char*`；CT 容器回归修复。全量 **2111/2111**，`all_features` 输出 `ALL FEATURES OK`。
 > **进度快照（2026-12-08，string-as-library Task 9）**：内建 `string` 已从编译器删除（`TypeKind::String`/`StringType`/自动拷贝清理/`string.new` 全部移除）；全量 **2147/2147**，`all_features` 输出 `ALL FEATURES OK`。

@@ -114,55 +114,87 @@ namespace 前缀，`namespace std { void abort() { abort(); } }` 会自递归，
 
 ## 9. `std.string`（P1-09 / STD-10）`[impl]`
 
-**分层**：原语（内建，无需 import）+ 组合（`libs/std/string.cdd`，`import std.string;`）。
-原语之所以是内建：`.cdd` 层无法触达 `string_view` 内部字段、也无法从 `ptr+len` 构造切片值。
-`string_view`/字符串字面量只隐式转换为 `const char*`；可变 `char*` 需显式转换。
+`string`/`string_view` 是 **`std.string` 库类型**，不是编译器内建类型：
 
-### 9.1 内建原语 `[impl]`
-| API | 语义 | 所有权 |
-|---|---|---|
-| `s.find(needle: string_view\|string) -> isize` | 首现字节下标；无 → `-1`；空 needle → `0` | 视图 |
-| `s.rfind(needle) -> isize` | 末现字节下标；无 → `-1`；空 needle → `len` | 视图 |
-| `s.sub(begin, end) -> string_view` | 字节区间零拷贝视图 `{ptr+begin, end-begin}` | 视图（见下） |
-| `s[begin:end]` | 范围切片语法；对 `string_view`/`string` 得 `string_view`，对数组/切片得 `T[]`；越界 panic | 视图 |
-| `s.len` / `s.char_count` | 属性形式；`len()`/`char_count()` 保留为别名 | — |
-| `string.data` | 拥有型缓冲裸指针（可写，保证 `data[len] == 0`，生命周期同 `string`） | 借用 |
-| `string_view.data` | 只读视图指针（`const char*`） | 借用 |
-| `split(s, sep) -> string_view[]` | 贪心非重叠分割；元素为源数据视图；无分隔符 → 全串 1 段 | 数组 malloc（见下） |
-| `split_destroy(parts)` | 释放 split 的段数组（不触碰元素） | — |
+```c
+import std.string;   // 必须显式导入；无隐式 prelude
+string_view v = sv("hello");
+string s = string::new(v);
+s.destroy();
+```
 
-- `sub` 越界（`begin < 0 || end < begin || end > len`）→ 运行时 panic `string_view.sub: out of bounds`。
-- `split` 空 sep：**字面量**在编译期拒绝（E2022 `split: empty separator`）；**动态**运行时 panic 同文案。
-- **视图生存期（用户责任）**：`sub`/`split` 的元素引用源数据字节；源 `string` 先 `destroy()` 则视图悬挂
-  （与 `string_view` = `string` 视图的所有权模型一致；I4 已收口——`string` 为拥有型值，`string_view`
-  非拥有，悬垂仍是用户责任）。`split_destroy` 只释放段数组本身。
+- 普通字符串字面量 `"..."` 的类型是 `const char*`（NUL 结尾）。
+- 字面量/`const char*` **不会**隐式转换为 `string_view` 或 `string`；用 `sv(p)`、`sv(p,len)` 或 `string::new(p)`。
+- `string`/`string_view` **不会**隐式转换为 `const char*`；用 `.data`（只读字节视图）或 `.c_str()`（拥有型 NUL 缓冲）。
+- 编译器不提供字符串切片语法、字符串 range-for、字符串格式化/转换特例；这些都在库层。
 
-### 9.2 组合库 `[impl]`（`import std.string;`）
-| API | 语义 | 所有权 |
-|---|---|---|
-| `std::contains(s, sub) -> bool` | `find >= 0` | — |
-| `std::starts_with(s, prefix) -> bool` | `find == 0` | — |
-| `std::ends_with(s, suffix) -> bool` | 尾对齐比较 | — |
-| `std::trim_left/right/trim(s) -> string_view` | `isspace` 扫描 + `sub` | 视图 |
-| `std::join(parts: string_view[], sep) -> string` | 空数组 → 空 string（cap≥1） | **新分配，调用方 destroy** |
-| `std::concat(a, b) -> string` | 新分配 | 同上 |
-| `std::repeat(s, n) -> string` | `n=0` → 空 string | 同上 |
-| `std::utf8_sub(s, start_cp, len_cp) -> string_view` | 码点步进（`char_len_at`）+ `sub` | 视图 |
+### 9.1 `string_view`（非拥有字节视图）
 
-**字符串构建**：`string` 自身即 builder（`string.new("")` + `append`/`push`/`len`，P1-06）。
-**string 拥有型值（I4 收口，2026-10-11）**：赋值/初始化/传参/返回深拷贝活值、移动新鲜值
-（`string.new`/函数调用 rvalue）、赋值自动释放旧缓冲——`string` 是 C++ `std::string` 式拥有值，
-`string_view`（原 `str`）是非拥有视图。见 `docs/superpowers/specs/2026-10-11-string-ownership-design.md`。
-独立 `StrBuilder` 类型暂不提供；`string` 自身即 builder，构造路径统一为
-`string.new("")` + `append`/`push`。模块级 `export struct/class/template` 已可用
-（容器库即建立在此之上），因此如需独立 builder 可直接在库层实现，无需改编译器。
-不做（spec §8）：字典序 `<`/`>`、`replace`；ASCII 大小写转换见 §16 `std.ascii`。
+```c
+export struct string_view { const char* data; usize len; }
+```
+
+| API | 语义 |
+|---|---|
+| `sv(const char*)` / `sv(const char*, usize)` | 构造视图；空指针 → `{nullptr, 0}` |
+| `sv_checked(p)` / `sv_checked(p, len)` | UTF-8 校验后构造；非法序列 panic |
+| `v.len`, `v.data` | 字节长度 / 只读指针 |
+| `v.char_at(i)` / `v.char_len_at(i)` | 第 i 个字节 / 从 i 开始的 UTF-8 码点宽度 |
+| `v.char_count()` | UTF-8 码点数 |
+| `v.sub(begin, end)` | 字节区间零拷贝视图；越界 panic |
+| `v.find(needle)` / `v.rfind(needle)` | 字节查找，返回 `isize`；未找到 `-1` |
+| `v.operator[](i)` | 字节下标（无边界检查；越界用 `char_at`） |
+| `v.chars()` | 返回 `const char[]` 视图，可 `for (char c : v.chars())` |
+| `v == w` / `v != w` | 字节比较（长度 + memcmp）；空视图相等 |
+
+### 9.2 `string`（拥有型、手动管理）
+
+```c
+export struct string { char* data; usize len; usize cap; }
+```
+
+| API | 语义 / 所有权 |
+|---|---|
+| `string::new(string_view)` / `string::new(const char*)` | 分配并复制；失败返回空 `{nullptr,0,0}` |
+| `string::adopt(char*, usize, usize)` | 接管已分配缓冲（`format`/库内部工厂） |
+| `s.destroy()` | 释放缓冲并清零；**幂等**；不自动调用 |
+| `s.clone()` | 深拷贝，返回新拥有型 string |
+| `s.append(string_view)` / `s.push(char)` | 增长缓冲；处理自别名/realloc 失败 |
+| `s.view()` | 返回 `string_view` 投影（不拥有） |
+| `s.sub/find/rfind/char_at/char_len_at/char_count/chars` | 转发到视图 |
+| `s[i]` | `char&`（无边界检查） |
+| `s.c_str()` / `s.capacity()` | NUL 结尾缓冲 / 容量 |
+| `s == ...` | 无隐式比较；先 `.view()` 或与 `sv(...)` 比较 |
+
+**所有权规则**：`string` 是普通手动管理类型。赋值/传参/返回是**浅拷贝**（复制 `{data,len,cap}`），不会深拷贝、自动释放或作用域清理。共享同一缓冲的多个 `string` 值必须由用户保证只释放一次；需要独立缓冲时显式 `clone()`。`destroy()` 后原值清零，再次 `destroy()` 安全；其他别名值悬垂，由用户负责。
+
+### 9.3 组合库 / split / format
+
+| API | 语义 / 所有权 |
+|---|---|
+| `std::split(string_view s, string_view sep) -> string_view[]` | 贪心非重叠分割；元素是源数据视图；空 sep 运行时 panic |
+| `std::split_destroy(parts)` | 只释放段数组，不触碰元素/源数据 |
+| `std::contains/starts_with/ends_with` | 视图谓词 |
+| `std::trim_left/right/trim` | 零拷贝视图 |
+| `std::join(parts, sep) -> string` | 新分配，调用方 `destroy()` |
+| `std::concat(a,b) -> string` / `std::repeat(s,n) -> string` | 新分配，调用方 `destroy()` |
+| `std::utf8_sub(s, start_cp, len_cp) -> string_view` | 码点切片视图 |
+| `format(fmt, args...) -> string` | 编译器内建入口，但返回 **库 `string`**；需要可见的 `std.string`（`string` + `string_adopt`）；调用方 `destroy()` |
+
+`split` 空分隔符**运行时** panic（库实现，无编译期 E2022 特判）。`format` 的格式串接受 `const char*` 或任意含 `data`+`len` 字段的字节视图；参数也接受该通用 byte-view 约定。`print`/`println`/`panic` 同样接受该约定。
+
+### 9.4 已移除的旧行为
+
+- 编译器不再有 `TypeKind::Str`/`TypeKind::String`、`str_from_c`、内建 `split`、字符串切片/range-for、自动深拷贝、自动 cleanup。
+- 旧 `string_view`/`string` 语言类型名不再特殊；普通 `"..."` 是 `const char*`。这是有意的源码/ABI 破坏，不提供兼容层。
+- 独立 `StringBuilder` 不提供；`string` 自身即 builder。
 
 ## 10. `format` 与 FMT-08 规格集（P1-09 / STD-11）`[impl]`
 
-`format(fmt: str, args...) -> string` 为内建（user-defined 同名函数优先），
+`format(fmt: const char* | byte-view, args...) -> string` 为编译器内建入口（user-defined 同名函数优先），
+返回库 `std.string::string`；需要 `import std.string;`。
 与 `print`/`println` 共享同一规格解析器（`PrintSpec`，`src/ast/PrintFormat.cpp`）。
-`format` 返回**新分配 string**（单缓冲一次 `malloc`，无增长路径——长度可预知，
+`format` 返回**新分配库 string**（单缓冲一次 `malloc`，无增长路径——长度可预知，
 FMT-12 以此满足），调用方 `destroy()`。
 
 ### 10.1 规格文法（`{:...}`）`[impl]`
@@ -480,8 +512,8 @@ detach 后 `join` 均返回 `false` 并写 `last_error`。`Thread` 无析构函�
 
 - `print`/`println`/`format`/`assert`/`panic` 仍是**语言内建**：它们需要调用点
   的格式串/源码位置，且无预处理器；用户同名声明优先。
-- `string`/`string_view`/`optional`/`result`/`slice` 是**语言类型**，其底层表示与
-  所有权规则由编译器维护；高层组合 API 在 `libs/std/string.cdd`。
+- `optional`/`result`/`slice` 是**语言类型**；`string`/`string_view` 是 `libs/std/string.cdd`
+  中的普通库类型，所有权由库/用户显式管理，编译器不维护其副本/清理。
 - `std.c` 已完全移至 `libs/std/c.cdd`，编译器**不再内嵌** std.c 文本；缺失标准库
   安装时驱动会显式报错（`--no-prelude` 可关闭注入）。
 - 容器、哈希、排序、解析、路径、文件、时间、环境、测试辅助全部在 `libs/std/`。

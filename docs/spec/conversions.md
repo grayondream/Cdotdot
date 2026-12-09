@@ -162,12 +162,16 @@ slice 的元素兼容性使用 `qualifiedElementCompatible`：目标可添加 cv
 | 值 | 含义 |
 |---|---|
 | `0` | 精确匹配 |
-| `1` | 安全算术转换：整数加宽、整数→浮点、浮点加宽、数组→指针、函数→函数指针、`string_view`/`string` → `const char*`；`nullptr`→任意指针 |
+| `1` | 安全算术转换：整数加宽、整数→浮点、浮点加宽、数组→指针、函数→函数指针；`nullptr`→任意指针 |
 | `2` | C 指针转换：任意指针→任意指针（尤其 `T*`↔`void*`）（MEM-10） |
 | `3` | 整数空指针常量 `0`→指针（MEM-10） |
 | `-1` | 不可隐式转换 |
 
 > 目标：随 §3/§4 定稿后细化等级（含限定符、指针限定、模板实参推导），见 SEM-16。
+
+`string`/`string_view` 是库类型，不参与上述语言级隐式转换。普通 `"..."` 的类型是 `const char*`；`const char*` 不隐式转 `string_view`/`string`（用 `sv`/`string::new`），`string`/`string_view` 也不隐式转 `const char*`（用 `.data`/`.c_str()`）。
+
+
 
 ## 9. 默认实参提升（可变参数）`[impl]`
 
