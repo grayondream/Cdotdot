@@ -142,10 +142,10 @@ export struct string_view { const char* data; usize len; }
 | `v.char_at(i)` / `v.char_len_at(i)` | 第 i 个字节 / 从 i 开始的 UTF-8 码点宽度 |
 | `v.char_count()` | UTF-8 码点数 |
 | `v.sub(begin, end)` | 字节区间零拷贝视图；越界 panic |
-| `v.find(needle)` / `v.rfind(needle)` | 字节查找，返回 `isize`；未找到 `-1` |
+| `v.find(needle: string_view)` / `v.rfind(needle)` | 字节查找，返回 `isize`；未找到 `-1`；字面量写 `sv("x")` |
 | `v.operator[](i)` | 字节下标（无边界检查；越界用 `char_at`） |
 | `v.chars()` | 返回 `const char[]` 视图，可 `for (char c : v.chars())` |
-| `v == w` / `v != w` | 字节比较（长度 + memcmp）；空视图相等 |
+| `v == w` / `v != w` | 字节比较（长度 + memcmp）；空视图相等；`v == "x"` 由自由 operator 支持 |
 
 ### 9.2 `string`（拥有型、手动管理）
 

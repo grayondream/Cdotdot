@@ -195,6 +195,9 @@ TEST_F(StdStringManualTest, ViewBasicsExec) {
             string_view e = sv("", 0);
             if (e.len != 0 || e != sv("")) { return 13; }
             if (v.sub(2, 2).len != 0) { return 14; }
+            if (sv("hello").sub(1, 3) != sv("el")) { return 15; }
+            string_view w = sv("abc").sub(0, 2);
+            if (w != sv("ab")) { return 16; }
             return 0;
         }
     )", "svlib01.cdd"), 0);

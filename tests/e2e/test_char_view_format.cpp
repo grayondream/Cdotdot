@@ -144,3 +144,36 @@ TEST_F(CharViewFormatE2E, PanicViewCompiles) {
     )", "charview_panic.cdd");
     ASSERT_FALSE(ir.empty());
 }
+
+
+TEST_F(CharViewFormatE2E, PrintViewWritesBytesNotNulTerminated) {
+    std::string ir = cdd_test::compileIRWithImports(R"(
+        import std.string;
+        struct V { const char* data; usize len; };
+        int32 main() {
+            V v;
+            v.data = "a\0b";
+            v.len = 3;
+            println("{}", v);
+            return 0;
+        }
+    )", "charview_print_bytes.cdd");
+    ASSERT_FALSE(ir.empty());
+    EXPECT_NE(ir.find("fwrite"), std::string::npos);
+}
+
+TEST_F(CharViewFormatE2E, PanicViewWritesBytesNotNulTerminated) {
+    std::string ir = cdd_test::compileIRWithImports(R"(
+        import std.string;
+        struct V { const char* data; usize len; };
+        int32 main() {
+            V v;
+            v.data = "a\0b";
+            v.len = 3;
+            panic(v);
+            return 0;
+        }
+    )", "charview_panic_bytes.cdd");
+    ASSERT_FALSE(ir.empty());
+    EXPECT_NE(ir.find("fwrite"), std::string::npos);
+}

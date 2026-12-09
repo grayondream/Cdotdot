@@ -170,7 +170,7 @@ public:
 class StringExprAST : public ExprAST {
 public:
     std::string value;
-    // TYP-05: literal prefix — None = plain `"..."` (string_view); U8/U16/U32
+    // TYP-05: literal prefix — None = plain `"..."` (const char*); U8/U16/U32
     // map to char8[]/char16[]/char32[].
     StringLiteralPrefix prefix{StringLiteralPrefix::None};
     explicit StringExprAST(const std::string& val) : value(val) {}
@@ -442,7 +442,7 @@ public:
 };
 
 // Review 2.2: zero-copy range access `s[a:b]`. Either bound may be omitted;
-// strings yield a string_view, arrays/slices yield a T[] view. Bounds are
+// arrays/slices yield a T[] view. Bounds are
 // checked at runtime by codegen.
 class RangeExprAST : public ExprAST {
 public:
@@ -519,7 +519,7 @@ public:
     // resolvedParamTypes[args.size()+1+i] — index 0 is `this`).
     std::vector<DefaultArgValue> defaultArgValues;
 
-    // P1-06: set by sema when this is a builtin str/string method; codegen
+    // Set by sema when this is a builtin Optional/Result method; codegen
     // dispatches on it before the class-method path.
     BuiltinMethod builtinMethod = BuiltinMethod::None;
 

@@ -24,7 +24,7 @@ enum class LiteralKind : int32_t {
 const char* literalKindName(LiteralKind kind);
 
 // TYP-05: string-literal prefix. u8"..." is char8[], u16"..." is char16[],
-// u32"..." is char32[]; the plain form is string_view. Same layering rationale
+// u32"..." is char32[]; the plain form is const char*. Same layering rationale
 // as LiteralKind (shared by frontend/ and ast/ without a dependency).
 enum class StringLiteralPrefix : int32_t {
     None,  // `"..."`

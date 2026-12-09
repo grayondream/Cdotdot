@@ -254,7 +254,7 @@ TEST_F(DemoRegressionE2E, AddressOfFunctionDesignator) {
     )", "reg_andfn.cdd"), 0);
 }
 
-// Gap 2：string_view 下标 s[i] 取字节（等价 char_at）。
+// Gap 2：库视图下标 s[i] 取字节。
 TEST_F(DemoRegressionE2E, PointerDifference) {
     EXPECT_EQ(runSource(R"(
         int32 main() {

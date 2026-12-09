@@ -2155,3 +2155,12 @@
   - `python3 benchmarks/run.py --quick`：退出 0，16 个 benchmark 的 checksum 全部 `checksum_ok=true`。
   - 审计：`TypeKind::Str/String`、`StrType/StringType`、`getStrType/getStringType`、`cdd.string.copy/assign`、`str_from_c`、`string.new`、内建 `.len()`/`.data()`、`String/StringView` 均为零输出（库 `capacity()` 与负向测试除外）。
 - 已知取舍：源码/ABI 有意破坏；`string` 浅拷贝、手动 `clone/destroy`；CT 容器 `string_view` 元素用例删除，int32 容器保留；`std.mem::backend_name` 返回 `const char*`；`std.hash` 字符串哈希为 `hash_string_bytes(const char*, usize)`。
+
+## 2026-12-09 Final review fixes
+
+- 修复临时聚合方法调用：`sv("abc").sub(0,2)` 现在把聚合临时值 materialize 为 `this`，不再静默丢弃；新增回归断言。
+- `print`/`panic` 的 char-view 改为按 `[data,len)` 精确字节写出（printf 分段 flush + `fwrite`），内嵌 NUL 不再截断；新增 IR 测试，并用 `od` 手工验证 `61 00 62`。
+- 恢复逻辑运算符测试（`StringLiteralE2E.LogicalOps*`）与 E2015 字面量 UTF-8 校验测试。
+- 更新 `semantics.md`/`keywords.md` 的 range-for、自动清理、字面量类型描述；更新设计 D18（find 只接受 string_view，比较保留自由 operator）。
+- 清理过时注释/错误文案/未用变量，删除空转的 `SplitDestroyRejectsStringSlices`。
+- 最终验证：全量 **2115/2115**；`ALL FEATURES OK`；quick benchmark 16/16 checksum 通过。

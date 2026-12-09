@@ -459,7 +459,7 @@ public:
     SliceType* getSliceType(Type* elementType);
     OptionalType* getOptionalType(Type* elementType);
     ResultType* getResultType(Type* successType, Type* errorType);
-    // CT-07: reflection result types — named StructTypes with string_view/offset/size.
+    // CT-07: reflection result types — named StructTypes with const char* name/offset/size.
     StructType* getFieldInfoType();
     StructType* getAttributeType();
 

@@ -174,7 +174,7 @@ Type* TemplateInstantiator::rewrite(Type* t) {
             // GEN-09: a template type parameter may appear inside a function
             // type (e.g. `bool (*eq)(T, T)` in Vec<T>::contains). Rewrite the
             // signature too, otherwise the call site sees TypeVar => i32 and
-            // the IR verifier rejects a string_view argument.
+            // the IR verifier rejects a mismatched argument.
             auto* ft = static_cast<FunctionType*>(t);
             Type* ret = rewrite(ft->returnType);
             std::vector<Type*> params;

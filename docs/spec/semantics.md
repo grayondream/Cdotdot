@@ -28,9 +28,9 @@
 ## 2.5 `if` 初始化语句与 range-for（SG-21）`[impl]`
 
 - **if-init**：`if (init; condition) then [else ...]`。`init` 可为声明语句或表达式语句；它引入一个独立作用域，覆盖 `condition`、`then` 与 `else`，离开整个 `if` 后失效。`auto` 按普通局部变量规则从初始化器推断。`if (int32 x = f())`（无分号的条件声明）仍不在支持范围。
-- **range-for**：`for (T x : range) body` / `for (T& x : range) body`。当前支持定长数组、`T[]` Slice、`string_view`、`string`；`auto` / `auto&` 由元素类型推断。`range` 表达式只求值一次，循环长度在进入循环时固定。
+- **range-for**：`for (T x : range) body` / `for (T& x : range) body`。当前支持定长数组与 `T[]` Slice；库 `string`/`string_view` 用 `v.chars()` 或库循环。`auto` / `auto&` 由元素类型推断。`range` 表达式只求值一次，循环长度在进入循环时固定。
 - **迭代变量**：按值绑定时每个元素复制到循环变量；`T&` 绑定元素地址，可写穿。迭代变量作用域仅覆盖循环体，离开循环后失效。
-- **控制流**：`break` 退出循环，`continue` 进入下一次迭代；循环体内注册的 `defer`/string 清理按既有作用域规则执行。按值迭代 owning `string`/含 string 聚合时，每轮迭代结束释放该轮副本。
+- **控制流**：`break` 退出循环，`continue` 进入下一次迭代；循环体内注册的 `defer` 按既有作用域规则执行。库 `string` 无自动清理，循环体内按需显式 `destroy()`/`clone()`。
 - **限制**：暂不引入通用 `begin/end` 迭代器协议；`Vec` 等库容器需要先显式转成数组/Slice 视图，或等待后续容器扩展。
 
 ## 3. 重载解析（SEM-16 / FUN-07/13）`[impl → 待规范]`
@@ -161,7 +161,7 @@
 - **slice 字面量 `T[] s = {1,2,3};`**：底层为栈上匿名数组 + `{ptr,len}` 视图；长度 = 元素个数；
   `return s` 属悬垂转义，sema 拒绝。
 - **前缀字符串字面量**：`u8/u16/u32"..."` 类型为 `char8/16/32[]`（逐字节存储，不做 Unicode
-  转码），可退化为对应指针；无前缀仍为 `string_view`。
+  转码），可退化为对应指针；无前缀 `"..."` 类型为 `const char*`（NUL 结尾）。
 - **非类型模板参数作为值**：实例化时把表达式中的参数名替换为整型常量（`return N`、算术、
   数组维度均可用）。模板体内声明与值参数同名的局部变量/形参将被拒绝（防 name-only 替换误捕获）。
 

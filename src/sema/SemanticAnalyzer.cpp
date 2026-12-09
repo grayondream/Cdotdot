@@ -3482,7 +3482,7 @@ void SemanticAnalyzer::visit(StringExprAST& node) {
                   "invalid UTF-8 sequence in string literal", node);
     }
     // TYP-05: u8/u16/u32-prefixed literals are fixed-width arrays (decay to
-    // char8*/char16*/char32*); the plain form stays `str` (string_view).
+    // char8*/char16*/char32*); the plain form is `const char*`.
     if (node.prefix != StringLiteralPrefix::None) {
         Type* elem = nullptr;
         switch (node.prefix) {
@@ -4789,7 +4789,6 @@ bool SemanticAnalyzer::tryAnalyzePanicCall(CallExprAST& node) {
     // P1-06 (FMT-03): a str message is accepted — viewed as its char* bytes.
     // Generic {data,len} char views are accepted too and printed by length.
     int dataIdx = -1, lenIdx = -1;
-    Type* msgStripped = stripTypedef(msgType);
     const bool isCharView =
         charViewFieldIndices(msgType, dataIdx, lenIdx);
     if (!isPointerOrArray(msgType) &&
@@ -5968,7 +5967,7 @@ void SemanticAnalyzer::visit(RangeExprAST& node) {
                 static_cast<SliceType*>(st)->elementType);
             break;
         default:
-            emitError("range access requires an array, slice, string_view, or string, got '" +
+            emitError("range access requires an array or slice, got '" +
                           typeToString(objType) + "'", node);
             node.type = nullptr;
             break;
@@ -6086,7 +6085,7 @@ void SemanticAnalyzer::visit(MemberAccessExprAST& node) {
         memberBaseType = strippedBase;
     } else {
         // Review 2.2: property-first sequence API. `.len` works on arrays,
-        // slices, string_view, and string; `.capacity` / `.char_count` /
+        // arrays/slices; `.len` is the only sequence property here.
         // `.data` are string properties. Method forms stay as aliases.
         if (strippedObj->kind == TypeKind::Array) {
             if (node.memberName == "len") {
@@ -8221,7 +8220,7 @@ void SemanticAnalyzer::visit(RangeForStmtAST& node) {
             elem = typeCtx->getChar();
             break;
         default:
-            emitError("range-for requires an array, slice, string_view, or string, but got '" +
+            emitError("range-for requires an array or slice, but got '" +
                           typeToString(rangeType) + "'", node);
             node.varType = nullptr;
             exitScope();

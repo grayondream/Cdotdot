@@ -303,7 +303,7 @@ ResultType* TypeContext::getResultType(Type* successType, Type* errorType) {
     return new ResultType(successType, errorType);
 }
 
-// CT-07: `FieldInfo` — { string_view name; usize offset; usize size; }.
+// CT-07: `FieldInfo` — { const char* name; usize offset; usize size; }.
 StructType* TypeContext::getFieldInfoType() {
     auto& tc = TypeContext::instance();
     if (StructType* s = tc.getStruct("FieldInfo")) return s;
@@ -317,7 +317,7 @@ StructType* TypeContext::getFieldInfoType() {
     return st;
 }
 
-// CT-07: `Attribute` — { string_view name; }.
+// CT-07: `Attribute` — { const char* name; }.
 StructType* TypeContext::getAttributeType() {
     auto& tc = TypeContext::instance();
     if (StructType* s = tc.getStruct("Attribute")) return s;

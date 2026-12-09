@@ -862,6 +862,32 @@ static void emitDprintfAndAbort(CodegenContext& ctx, llvm::Value* fmt,
     builder.CreateCall(abortTy, abortFn.getCallee(), {});
 }
 
+// Write an exact byte range to a stdio stream (stdout/stderr). Used for
+// char-view values: printf's `%.*s` still stops at the first embedded NUL.
+static void emitFwriteStream(CodegenContext& ctx, const char* streamName,
+                             llvm::Value* ptr, llvm::Value* len) {
+    llvm::LLVMContext& c = ctx.getContext();
+    auto& builder = ctx.getBuilder();
+    auto* i64Ty = llvm::Type::getInt64Ty(c);
+    auto* ptrTy = llvm::PointerType::get(c, 0);
+    llvm::Constant* stream = ctx.getModule().getOrInsertGlobal(streamName, ptrTy);
+    llvm::Value* file = builder.CreateLoad(ptrTy, stream, "out.file");
+    auto* fwriteTy = llvm::FunctionType::get(
+        i64Ty, {ptrTy, i64Ty, i64Ty, ptrTy}, false);
+    llvm::FunctionCallee fwriteFn =
+        ctx.getModule().getOrInsertFunction("fwrite", fwriteTy);
+    llvm::Value* one = llvm::ConstantInt::get(i64Ty, 1);
+    llvm::Value* n = ctx.castValue(len, i64Ty);
+    builder.CreateCall(fwriteTy, fwriteFn.getCallee(), {ptr, one, n, file});
+}
+
+static void emitAbort(CodegenContext& ctx) {
+    llvm::LLVMContext& c = ctx.getContext();
+    auto* abortTy = llvm::FunctionType::get(llvm::Type::getVoidTy(c), false);
+    llvm::FunctionCallee abortFn = ctx.getModule().getOrInsertFunction("abort", abortTy);
+    ctx.getBuilder().CreateCall(abortTy, abortFn.getCallee(), {});
+}
+
 // "<file>:<line>" for the current node, or "" when unknown.
 static std::string nodeSourcePrefix(const ASTNode& node) {
     if (node.sourceFile.empty()) return "";
@@ -1220,13 +1246,18 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
             llvm::Value* len = nullptr;
             if (!extractCharView(ctx, userMsg, args[0]->type, ptr, len))
                 return nullptr;
-            std::string fmtStr = prefix.empty()
-                ? "panic: %.*s\n"
-                : prefix + ": panic: %.*s\n";
-            llvm::Value* fmt = builder.CreateGlobalString(fmtStr, ".panicfmt");
-            llvm::Value* len32 = builder.CreateTrunc(
-                len, llvm::Type::getInt32Ty(c), "panic.len32");
-            emitDprintfAndAbort(ctx, fmt, {len32, ptr});
+            std::string prefixText = prefix.empty()
+                ? "panic: "
+                : prefix + ": panic: ";
+            llvm::Value* pfx = builder.CreateGlobalString(prefixText, ".panicpfx");
+            emitFwriteStream(ctx, "stderr", pfx,
+                             llvm::ConstantInt::get(llvm::Type::getInt64Ty(c),
+                                                    prefixText.size()));
+            emitFwriteStream(ctx, "stderr", ptr, len);
+            llvm::Value* nl = builder.CreateGlobalString("\n", ".panicnl");
+            emitFwriteStream(ctx, "stderr", nl,
+                             llvm::ConstantInt::get(llvm::Type::getInt64Ty(c), 1));
+            emitAbort(ctx);
         } else {
             if (!userMsg->getType()->isPointerTy()) {
                 userMsg = ctx.castValue(userMsg, args[0]->type,
@@ -1245,57 +1276,108 @@ llvm::Value* CallExprAST::codegen(CodegenContext& ctx) {
         return llvm::ConstantInt::get(llvm::Type::getInt32Ty(c), 0);
     }
 
-    // Builtin `print`/`println`: emit a call to the C library's printf with a
-    // compile-time-built conversion string.
+    // Builtin `print`/`println`: printf handles scalar conversions; char-view
+    // arguments are written as exact byte ranges with fwrite (embedded NULs
+    // are not terminators). Flush the pending printf segment before each view.
     if (isPrint) {
         llvm::LLVMContext& c = ctx.getContext();
         auto& builder = ctx.getBuilder();
+        auto* i64Ty = llvm::Type::getInt64Ty(c);
+        auto* i32Ty = llvm::Type::getInt32Ty(c);
+        auto* ptrTy = llvm::PointerType::get(c, 0);
 
-        llvm::Value* format = builder.CreateGlobalString(printCFormat, ".printfmt");
         llvm::FunctionType* printfTy = llvm::FunctionType::get(
-            llvm::Type::getInt32Ty(c), {llvm::PointerType::get(c, 0)}, true);
-        llvm::FunctionCallee printfFn = ctx.getModule().getOrInsertFunction("printf", printfTy);
+            i32Ty, {ptrTy}, true);
+        llvm::FunctionCallee printfFn =
+            ctx.getModule().getOrInsertFunction("printf", printfTy);
 
-        std::vector<llvm::Value*> callArgs;
-        callArgs.push_back(format);
-        for (size_t k = 1; k < args.size(); ++k) {
-            llvm::Value* v = args[k]->codegen(ctx);
-            if (!v) return nullptr;
-            if (args[k]->isLValue) v = readLValue(ctx, *args[k], v);
-            if (k - 1 < printArgKinds.size()) {
-                // P1-09 (FMT-08): specs printf cannot express (centering or a
-                // custom fill) pre-render the value into a padded buffer.
-                const bool renderSlot =
-                    k - 1 < printSpecs.size() &&
-                    (printSpecs[k - 1].align == '^' ||
-                     (printSpecs[k - 1].fill != ' ' && printSpecs[k - 1].fill != '\0'));
-                if (renderSlot) {
-                    llvm::Value* padded = emitPaddedValue(
-                        ctx, printSpecs[k - 1], printArgKinds[k - 1], v,
-                        args[k]->type);
-                    if (!padded) return nullptr;
-                    callArgs.push_back(padded);
-                    continue;
-                }
-                // P1-06 (FMT-03): byte views print via `%.*s` — TWO printf
-                // arguments ((int)len, ptr); push both and skip the loop's
-                // single-value promote.
-                if (printArgKinds[k - 1] == PrintArgKind::Str) {
-                    llvm::Value* len = nullptr;
-                    llvm::Value* ptr = nullptr;
-                    if (!extractCharView(ctx, v, args[k]->type, ptr, len))
-                        return nullptr;
-                    callArgs.push_back(builder.CreateTrunc(
-                        len, llvm::Type::getInt32Ty(c), "printfmt.len32"));
-                    callArgs.push_back(ptr);
-                    continue;
-                }
-                v = promotePrintArg(ctx, v, printArgKinds[k - 1]);
+        std::string pending;
+        std::vector<llvm::Value*> pendingArgs;
+        auto flush = [&]() {
+            if (pending.empty()) return;
+            llvm::Value* fmt = builder.CreateGlobalString(pending, ".printfmt");
+            std::vector<llvm::Value*> callArgs;
+            callArgs.push_back(fmt);
+            callArgs.insert(callArgs.end(), pendingArgs.begin(), pendingArgs.end());
+            builder.CreateCall(printfTy, printfFn.getCallee(), callArgs);
+            pending.clear();
+            pendingArgs.clear();
+        };
+
+        const std::string& fmt = printCFormat;
+        size_t pos = 0;
+        size_t argIdx = 0;
+        while (pos < fmt.size()) {
+            if (fmt[pos] != '%') {
+                pending.push_back(fmt[pos++]);
+                continue;
             }
+            if (pos + 1 < fmt.size() && fmt[pos + 1] == '%') {
+                pending += "%%";
+                pos += 2;
+                continue;
+            }
+            size_t convStart = pos++;
+            while (pos < fmt.size() &&
+                   std::string("diouxXfFeEgGaAcspn").find(fmt[pos]) == std::string::npos) {
+                pos++;
+            }
+            if (pos >= fmt.size()) {
+                pending += fmt.substr(convStart);
+                break;
+            }
+            ++pos; // conversion character
+            if (argIdx >= args.size() - 1) {
+                pending += fmt.substr(convStart, pos - convStart);
+                break;
+            }
+
+            llvm::Value* v = args[argIdx + 1]->codegen(ctx);
             if (!v) return nullptr;
-            callArgs.push_back(v);
+            if (args[argIdx + 1]->isLValue)
+                v = readLValue(ctx, *args[argIdx + 1], v);
+            const PrintArgKind kind =
+                argIdx < printArgKinds.size() ? printArgKinds[argIdx]
+                                              : PrintArgKind::Int32;
+            const bool renderSlot =
+                argIdx < printSpecs.size() &&
+                (printSpecs[argIdx].align == '^' ||
+                 (printSpecs[argIdx].fill != ' ' &&
+                  printSpecs[argIdx].fill != '\0'));
+
+            if (kind == PrintArgKind::Str) {
+                flush();
+                llvm::Value* ptr = nullptr;
+                llvm::Value* len = nullptr;
+                if (renderSlot) {
+                    llvm::Value* padded =
+                        emitPaddedValue(ctx, printSpecs[argIdx], kind, v,
+                                        args[argIdx + 1]->type, &len);
+                    if (!padded) return nullptr;
+                    ptr = padded;
+                } else {
+                    if (!extractCharView(ctx, v, args[argIdx + 1]->type, ptr, len))
+                        return nullptr;
+                }
+                emitFwriteStream(ctx, "stdout", ptr, len);
+            } else {
+                pending += fmt.substr(convStart, pos - convStart);
+                if (renderSlot) {
+                    llvm::Value* padded =
+                        emitPaddedValue(ctx, printSpecs[argIdx], kind, v,
+                                        args[argIdx + 1]->type);
+                    if (!padded) return nullptr;
+                    pendingArgs.push_back(padded);
+                } else {
+                    v = promotePrintArg(ctx, v, kind);
+                    if (!v) return nullptr;
+                    pendingArgs.push_back(v);
+                }
+            }
+            ++argIdx;
         }
-        return builder.CreateCall(printfTy, printfFn.getCallee(), callArgs);
+        flush();
+        return llvm::ConstantInt::get(i32Ty, 0);
     }
 
     // P1-09 (FMT-07/12): builtin `format(fmt, args...) -> string`. Literal
@@ -1745,7 +1827,16 @@ llvm::Value* MethodCallExprAST::codegen(CodegenContext& ctx) {
 
     // Get the object's type (should be a pointer to a class type)
     llvm::Type* objLLVMType = objVal->getType();
-    if (!objLLVMType->isPointerTy()) return nullptr;
+    if (!objLLVMType->isPointerTy()) {
+        // Method call on an aggregate temporary: materialize it and pass the
+        // address as `this` (e.g. `sv("abc").sub(0, 2)`).
+        if (!objLLVMType->isAggregateType()) return nullptr;
+        llvm::AllocaInst* tmp =
+            ctx.createEntryAlloca(objLLVMType, "method.this");
+        ctx.getBuilder().CreateStore(objVal, tmp);
+        objVal = tmp;
+        objLLVMType = tmp->getType();
+    }
 
     // Determine the class type name for method mangling
     std::string className;
@@ -3385,7 +3476,7 @@ static llvm::Value* codegenBuiltinMethod(CodegenContext& ctx, MethodCallExprAST&
 
 // CT-07: compile_time reflection — name_of/fields_of/attributes_of. Sema has
 // recorded the data in ReflectionRegistry (keyed by the target type's mangled
-// name); this materializes the runtime value: a {ptr,len} string_view for
+// name); this materializes the runtime value: a const char* for
 // name_of, or a {ptr,len} slice over a global constant array for the others.
 static llvm::Value* codegenReflection(CodegenContext& ctx, MethodCallExprAST& node) {
     auto& registry = cdd::ReflectionRegistry::instance();

@@ -3020,7 +3020,7 @@ Type* Parser::parseBaseType() {
                 return TypeContext::instance().getTypeVar(name);
             }
             // P1-06 (FMT-01/02) + I4/D3: builtin monomorphic types
-            // `string_view` (原 `str` 硬改名) / `string` — identifier
+            // `string`/`string_view` are ordinary library type identifiers.
             // special-cases (same mechanism as optional/result), not keywords.
             // CT-07: reflection result types (identifier special-cases).
             if (name == "FieldInfo") {

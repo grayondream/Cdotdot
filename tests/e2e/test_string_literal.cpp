@@ -89,3 +89,47 @@ TEST_F(StringLiteralE2E, PrintConstCharPointer) {
         }
     )", "lit4.cdd"), 0);
 }
+
+
+TEST_F(StringLiteralE2E, LogicalOpsTruthinessAndShortCircuit) {
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
+        int32 calls = 0;
+        int32 side() { calls = calls + 1; return 1; }
+        int32 main() {
+            int32 bad = 0;
+            int32 a = 8192;
+            int32 b = 4;
+            if (!(a && b)) { bad = bad + 1; }
+            if (a && 0) { bad = bad + 2; }
+            int32 z = 0;
+            if (z && side()) { bad = bad + 4; }
+            if (calls != 0) { bad = bad + 8; }
+            if (!(a && side())) { bad = bad + 16; }
+            if (calls != 1) { bad = bad + 32; }
+            if (!(z || side())) { bad = bad + 64; }
+            if (calls != 2) { bad = bad + 128; }
+            if (a || side()) { }
+            if (calls != 2) { bad = bad + 256; }
+            return bad;
+        }
+    )", "logic1.cdd"), 0);
+}
+
+TEST_F(StringLiteralE2E, LogicalOpsBlockProducingRhs) {
+    EXPECT_EQ(cdd_test::runSourceWithImports(R"(
+        import std.string;
+        int32 main() {
+            int32 bad = 0;
+            int32 a = 8192;
+            string_view s = sv("x");
+            if (!(a && s == sv("x"))) { bad = bad + 1; }
+            if (a && s != sv("x")) { bad = bad + 2; }
+            int32 b = 1;
+            int32 c = 0;
+            if (!(a && (b || c))) { bad = bad + 4; }
+            if (c && (b || c)) { bad = bad + 8; }
+            if (!(a && s == sv("x") && b == 1)) { bad = bad + 16; }
+            return bad;
+        }
+    )", "logic2.cdd"), 0);
+}

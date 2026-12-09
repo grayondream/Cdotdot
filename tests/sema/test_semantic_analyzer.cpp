@@ -465,6 +465,28 @@ TEST_F(SemanticAnalyzerTest, ConstexprFunctionWithNonLiteralParameter) {
     EXPECT_NE(analyzer->getErrors()[0].message.find("CT value type"), std::string::npos);
 }
 
+TEST_F(SemanticAnalyzerTest, Utf8LiteralValidation) {
+    auto e2015 = [&](const std::string& src) {
+        Lexer lexer("t.c", src);
+        auto tokens = lexer.tokenize();
+        Parser parser(tokens);
+        auto ast = parser.parse();
+        if (!ast) return false;
+        SemanticAnalyzer analyzer;
+        analyzer.analyze(*ast);
+        for (const auto& d : analyzer.getErrors()) {
+            if (diagnosticId(d.code) == "E2015") return true;
+        }
+        return false;
+    };
+    EXPECT_TRUE(e2015("const char* s = \"\xC0\x80\";"));
+    EXPECT_TRUE(e2015("const char* s = \"\x80\";"));
+    EXPECT_TRUE(e2015("const char* s = \"\xED\xA0\x80\";"));
+    EXPECT_TRUE(e2015("const char* s = \"\xF5\x80\x80\x80\";"));
+    EXPECT_TRUE(e2015("const char* s = r\"(\xFF)\";"));
+    EXPECT_FALSE(e2015("const char* s = \"\xE4\xB8\xAD\xF0\x9F\x8E\x89\";"));
+}
+
 // ========== Overload Resolution ==========
 
 TEST_F(SemanticAnalyzerTest, OverloadResolutionExactMatch) {
@@ -2217,13 +2239,6 @@ TEST_F(SemanticAnalyzerTest, BuiltinFormatDiagnosticCodes) {
 }
 
 // P1-09 / STD-10: find/rfind/sub primitive type checks.
-TEST_F(SemanticAnalyzerTest, SplitDestroyRejectsStringSlices) {
-    EXPECT_FALSE(analyzeFullyOk(
-        "int32 main() { string arr[2]; string[] a = arr; split_destroy(a); return 0; }"));
-}
-
-// ========== P1-08 / DEC-09: inline asm 语义 ==========
-
 TEST_F(SemanticAnalyzerTest, InlineAsmValid) {
     std::string source = "int32 f() { int32 x; asm(\"mov $7, %0\" : \"=r\"(x)); return x; }";
     Lexer lexer("t.c", source);
