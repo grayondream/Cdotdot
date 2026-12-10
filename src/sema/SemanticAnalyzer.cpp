@@ -7480,11 +7480,14 @@ void SemanticAnalyzer::visit(LambdaExprAST& node) {
         // 的类型更新 frame 与伪函数返回类型；无带值 return → void。
         const int savedDeferDepth = deferBodyDepth;
         const int savedLoopDepth = loopDepth;
+        const int savedSwitchDepth = switchDepth;
         deferBodyDepth = 0; // a lambda's return/break belong to the lambda
         loopDepth = 0;
+        switchDepth = 0;
         visit(*node.body);
         deferBodyDepth = savedDeferDepth;
         loopDepth = savedLoopDepth;
+        switchDepth = savedSwitchDepth;
         const bool inferHere = lambdaFrames.back().inferReturn;
         Type* inferredType = lambdaFrames.back().inferredReturn;
         lambdaFrames.pop_back();
@@ -8298,16 +8301,18 @@ void SemanticAnalyzer::visit(SwitchStmtAST& node) {
     for (auto& label : node.caseLabels) {
         if (label) getExprType(*label);
     }
-    ++loopDepth;
+    ++switchDepth;
     for (auto& c : node.cases) {
         if (c) visit(*c);
     }
-    --loopDepth;
+    --switchDepth;
 }
 
 void SemanticAnalyzer::visit(BreakStmtAST& node) {
     if (deferBodyDepth > 0 && !deferBodyLoopDepths.empty() &&
-        loopDepth <= deferBodyLoopDepths.back()) {
+        !deferBodySwitchDepths.empty() &&
+        loopDepth <= deferBodyLoopDepths.back() &&
+        switchDepth <= deferBodySwitchDepths.back()) {
         emitError("break cannot leave a defer block", node);
     }
 }
@@ -10406,11 +10411,14 @@ void SemanticAnalyzer::visit(FunctionDeclAST& node) {
         {
             const int savedDeferDepth = deferBodyDepth;
             const int savedLoopDepth = loopDepth;
+            const int savedSwitchDepth = switchDepth;
             deferBodyDepth = 0; // a nested function's return/break own their body
             loopDepth = 0;
+            switchDepth = 0;
             visit(*node.body);
             deferBodyDepth = savedDeferDepth;
             loopDepth = savedLoopDepth;
+            switchDepth = savedSwitchDepth;
         }
         checkInitialization(node);
 
@@ -10586,11 +10594,14 @@ void SemanticAnalyzer::visit(FunctionDeclAST& node) {
         if (node.body) {
             const int savedDeferDepth = deferBodyDepth;
             const int savedLoopDepth = loopDepth;
+            const int savedSwitchDepth = switchDepth;
             deferBodyDepth = 0; // a nested function's return/break own their body
             loopDepth = 0;
+            switchDepth = 0;
             visit(*node.body);
             deferBodyDepth = savedDeferDepth;
             loopDepth = savedLoopDepth;
+            switchDepth = savedSwitchDepth;
             checkInitialization(node);
         }
 
@@ -10631,7 +10642,9 @@ void SemanticAnalyzer::visit(CompileTimeRepeatStmtAST& node) {
     node.ctResolved = true;
     node.iterations = static_cast<int>(count->intVal);
     ++m_ctRepeatDepth;
+    ++loopDepth;
     if (node.body) visit(*node.body);
+    --loopDepth;
     --m_ctRepeatDepth;
 }
 
@@ -11581,10 +11594,12 @@ void SemanticAnalyzer::visit(DeferStmtAST& node) {
     // Defer body is analyzed at registration; codegen emits it at scope exit.
     if (node.body) {
         deferBodyLoopDepths.push_back(loopDepth);
+        deferBodySwitchDepths.push_back(switchDepth);
         ++deferBodyDepth;
         visit(*node.body);
         --deferBodyDepth;
         deferBodyLoopDepths.pop_back();
+        deferBodySwitchDepths.pop_back();
     }
 }
 

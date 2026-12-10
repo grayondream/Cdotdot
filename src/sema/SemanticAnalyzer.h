@@ -224,7 +224,9 @@ private:
     // inside that same defer body.
     int deferBodyDepth = 0;
     int loopDepth = 0;
+    int switchDepth = 0;
     std::vector<int> deferBodyLoopDepths;
+    std::vector<int> deferBodySwitchDepths;
 
     // Enumerators by scoped key (e.g. "RED", "A_Red"): type + integer value.
     std::unordered_map<std::string, std::pair<Type*, int>> enumConstants;

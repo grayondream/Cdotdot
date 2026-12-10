@@ -2185,4 +2185,12 @@
 - 增加 `emittingDeferScopes` 重入防护；嵌套函数体重置 defer/loop 深度，避免把内部 return 误判为 defer 内 return。
 - 新增回归：case 局部变量（表达式/块形式、遮蔽）、switch fallthrough/return/continue 局部清理、返回表达式先于清理、break/continue 诊断与允许的内层循环/switch、嵌套函数/lambda return。
 - 文档补充 case 局部解析、break/continue 限制、无花括号循环/if 的注册语义；`keywords.md` 状态同步。
-- 最终验证：全量 **2144/2144**；`examples/all_features.cdd` 输出 `ALL FEATURES OK`。
+- 最终验证：全量 **2151/2151**；`examples/all_features.cdd` 输出 `ALL FEATURES OK`。
+
+
+## 2026-12-10 defer 复审第二轮
+
+- 拆分 loop/switch 目标跟踪：`continue` 必须命中 defer 块内的循环（switch 不算 continue 目标）；`break` 可由内层循环或 switch 承接；补充 switch 内 continue 的拒绝与内层循环 continue 的允许测试。
+- `compile_time.repeat` 计作循环目标，defer 块内 repeat 的 break/continue 不再被误拒；新增运行测试（3 次 continue / 首次 break）。
+- `emittingDeferScopes` 重入时记录日志，避免未来 sema 漏洞被静默掩盖。
+- 文档更新 break/continue/switch/repeat 的精确限制。

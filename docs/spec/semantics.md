@@ -58,9 +58,11 @@ x = 2;                  // 退出时 add(2)，不是 add(1)
   defer。
 - `defer` 块内的 `return` 会在清理过程中重入清理链，sema 直接拒绝：
   `return is not allowed inside a defer block`。lambda/嵌套函数内的 `return` 属于它们自己，不受限制。
-- 从 `defer` 块内 `break`/`continue` 到块外（即目标循环/switch 不在该 defer 块内）同样会重入清理链，
-  sema 拒绝：`break cannot leave a defer block` / `continue cannot leave a defer block`。defer 块内
-  自己声明的循环/switch 的 `break`/`continue` 是允许的。
+- 从 `defer` 块内 `break`/`continue` 到块外同样会重入清理链，sema 拒绝：
+  `break cannot leave a defer block` / `continue cannot leave a defer block`。
+  允许的只有 defer 块内自己声明的目标：循环的 `break`/`continue`、switch 的 `break`，以及
+  `compile_time.repeat` 的 `break`/`continue`。switch 不提供 `continue` 目标；`continue` 穿过
+  switch 仍会逃出 defer，因此被拒绝。
 - switch case 组中声明的局部变量，在 switch 清理执行 deferred action 时仍按其声明作用域解析；
   实现保留已退出的声明 Scope（不销毁 symbol 表）并在清理时临时进入该 Scope。
 - 没有花括号的 `for (... ) defer expr;` / `if (...) defer expr;` 的 defer 属于**外层块**，不是

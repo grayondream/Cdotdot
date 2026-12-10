@@ -602,7 +602,10 @@ void CodegenContext::emitDefersFrom(size_t depth) {
     for (size_t i = deferScopes.size(); i > depth; --i) {
         size_t idx = i - 1;
         if (idx >= deferScopes.size()) continue;
-        if (!emittingDeferScopes.insert(idx).second) continue;
+        if (!emittingDeferScopes.insert(idx).second) {
+            LOGE("defer cleanup re-entered scope {}", idx);
+            continue;
+        }
         std::vector<DeferredAction> actions = deferScopes[idx];
         emitDeferActions(actions);
         emittingDeferScopes.erase(idx);

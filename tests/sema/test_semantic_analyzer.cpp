@@ -3288,6 +3288,74 @@ TEST(DeferSema, ContinueCannotEscapeDeferBlock) {
     )"));
 }
 
+TEST(DeferSema, ContinueInSwitchCannotEscapeDeferBlock) {
+    EXPECT_FALSE(analyzeOk(R"(
+        int32 main() {
+            defer {
+                switch (0) {
+                    case 0: continue;
+                    default: break;
+                }
+            }
+            return 0;
+        }
+    )"));
+}
+
+TEST(DeferSema, ContinueInSwitchInsideOuterLoopCannotEscapeDeferBlock) {
+    EXPECT_FALSE(analyzeOk(R"(
+        int32 main() {
+            for (int32 i = 0; i < 2; i = i + 1) {
+                defer {
+                    switch (0) {
+                        case 0: continue;
+                        default: break;
+                    }
+                }
+            }
+            return 0;
+        }
+    )"));
+}
+
+TEST(DeferSema, ContinueInSwitchInsideLoopInDeferBlockIsAllowed) {
+    EXPECT_TRUE(analyzeOk(R"(
+        int32 main() {
+            defer {
+                for (int32 i = 0; i < 2; i = i + 1) {
+                    switch (0) {
+                        case 0: continue;
+                        default: break;
+                    }
+                }
+            }
+            return 0;
+        }
+    )"));
+}
+
+TEST(DeferSema, BreakInCompileTimeRepeatInDeferBlockIsAllowed) {
+    EXPECT_TRUE(analyzeOk(R"(
+        int32 main() {
+            defer {
+                compile_time.repeat(3) { break; }
+            }
+            return 0;
+        }
+    )"));
+}
+
+TEST(DeferSema, ContinueInCompileTimeRepeatInDeferBlockIsAllowed) {
+    EXPECT_TRUE(analyzeOk(R"(
+        int32 main() {
+            defer {
+                compile_time.repeat(3) { continue; }
+            }
+            return 0;
+        }
+    )"));
+}
+
 TEST(DeferSema, BreakInsideLoopInDeferBlockIsAllowed) {
     EXPECT_TRUE(analyzeOk(R"(
         int32 main() {

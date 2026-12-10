@@ -476,6 +476,38 @@ TEST_F(EndToEndTest, DeferInSwitchContinueRunsFallthroughCleanup) {
     )", "defer_switch_continue_locals.cdd"), 21);
 }
 
+TEST_F(EndToEndTest, DeferCompileTimeRepeatContinueInsideDefer) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            {
+                defer {
+                    compile_time.repeat(3) { add(1); continue; }
+                }
+                add(9);
+            }
+            return g;
+        }
+    )", "defer_ct_repeat_continue.cdd"), 9111);
+}
+
+TEST_F(EndToEndTest, DeferCompileTimeRepeatBreakInsideDefer) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            {
+                defer {
+                    compile_time.repeat(3) { add(1); break; }
+                }
+                add(9);
+            }
+            return g;
+        }
+    )", "defer_ct_repeat_break.cdd"), 91);
+}
+
 TEST_F(EndToEndTest, MultipleDeclarators) {
     EXPECT_EQ(runSource(R"(
         int32 main() {
