@@ -3238,6 +3238,7 @@ llvm::Value* LambdaExprAST::codegen(CodegenContext& ctx) {
         auto savedIP = builder.saveIP();
         llvm::BasicBlock* entry = llvm::BasicBlock::Create(c, "entry", fn);
         builder.SetInsertPoint(entry);
+        ctx.pushFunctionDeferBase();
         ctx.pushScope();
 
         // 有捕获：闭包首参，按捕获字段声明局部变量。
@@ -3292,6 +3293,7 @@ llvm::Value* LambdaExprAST::codegen(CodegenContext& ctx) {
             else builder.CreateUnreachable();
         }
         ctx.popScope();
+        ctx.popFunctionDeferBase();
         builder.restoreIP(savedIP);
     }
 

@@ -1536,6 +1536,7 @@ llvm::Value* FunctionDeclAST::codegen(CodegenContext& ctx) {
         ctx.setDebugLocation(sourceLine);
     }
 
+    ctx.pushFunctionDeferBase();
     ctx.pushScope();
     ctx.beginFunctionRestrictScope(function->getName().str());
 
@@ -1579,6 +1580,7 @@ llvm::Value* FunctionDeclAST::codegen(CodegenContext& ctx) {
     }
 
     ctx.popScope();
+    ctx.popFunctionDeferBase();
 
     return function;
 }
@@ -1905,8 +1907,8 @@ llvm::Value* TemplateDeclAST::codegen(CodegenContext& ctx) {
 llvm::Value* DeferStmtAST::codegen(CodegenContext& ctx) {
     // Register the deferred call; it is emitted by the enclosing compound
     // statement when its scope exits (or before return/break/continue).
-    if (callExpr) {
-        ctx.addDefer(callExpr.get());
+    if (body) {
+        ctx.addDefer(body.get());
     }
     return nullptr;
 }

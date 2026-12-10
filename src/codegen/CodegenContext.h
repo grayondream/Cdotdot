@@ -11,6 +11,7 @@
 
 class Type;
 class ExprAST;
+class StmtAST;
 
 class CodegenContext {
 public:
@@ -126,10 +127,12 @@ public:
     void pushDeferScope();
     void popDeferScope();       // emit and drop the innermost scope
     void discardDeferScope();   // drop the innermost scope without emitting
-    void addDefer(ExprAST* expr);
+    void addDefer(StmtAST* stmt);
     // Review 2.5: owning locals are released when their lexical scope exits.
     void emitDefersFrom(size_t depth);  // emit scopes [size-1 .. depth], innermost first
     void emitAllDefers();
+    void pushFunctionDeferBase();
+    void popFunctionDeferBase();
     size_t getBreakDeferBoundary() const;
     size_t getContinueDeferBoundary() const;
 
@@ -200,9 +203,14 @@ private:
     std::vector<llvm::BasicBlock*> breakBlocks;
     std::vector<llvm::BasicBlock*> continueBlocks;
 
-    std::vector<std::vector<ExprAST*>> deferScopes;
+    struct DeferredAction {
+        StmtAST* stmt = nullptr;
+        llvm::AllocaInst* active = nullptr;
+    };
+    std::vector<std::vector<DeferredAction>> deferScopes;
     std::vector<size_t> breakDeferBoundaries;
     std::vector<size_t> continueDeferBoundaries;
+    std::vector<size_t> functionDeferBases;
 
     // MEM-04: per-function alias-scope state. Storage maps a restrict pointer
     // variable/parameter alloca to its scope; pointer maps the loaded pointer

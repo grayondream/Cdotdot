@@ -615,6 +615,13 @@ void section_controlflow() {
         defer tick(3);
     }
     check(trace == 321, "defer reverse order");
+
+    trace = 0;
+    {
+        defer { tick(1); tick(2); }
+        defer tick(3);
+    }
+    check(trace == 312, "defer block order");
 }
 
 // ---------------------------------------------------------------------------

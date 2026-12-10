@@ -13,17 +13,58 @@
 - 目标 `[plan]`：与 C 标准一致（表达式/函数实参求值顺序为**未指定**，不得依赖）；同一标量对象的多次无序列修改为 UB。
 - 序列点/UB 清单由 SEM-13 冻结，并由 ASan/UBSan 用例验证（TST-06/ACC-07）。
 
-## 2. `defer` 语义（SEM-18 / FUN-10）`[impl → 待冻结]`
+## 2. `defer` 语义（SEM-18 / FUN-10）`[impl]`（已冻结）
 
-当前实现（`src/codegen/CodegenContext.cpp` / `src/ast/Stmt.cpp`）：
+支持两种形式：
 
-1. `defer expr;` 在执行到该语句时**注册**（按作用域保存）。
-2. 作用域退出时按 **innermost scope first（后进先出）** 执行该作用域内所有 `defer`。
-3. `return` / `break` / `continue` 会先执行到对应边界为止的待定 `defer`，再跳转（`emitDefersFrom`）。
-   - `break`/`continue` 只运行到循环体作用域边界，不运行外层作用域的 defer。
-4. `return` 时：先求值返回表达式，再执行所有待定 `defer`，最后 `ret`。
+```c
+defer expr;          // 表达式形式
+defer { stmt; ... }  // 块形式
+```
 
-> 注意：这是**作用域级** defer（类似 Go，但在块退出即触发），不是函数级。该语义必须在 SEM-18 冻结并补测试，示例与边界用例同步写入测试。
+### 2.1 注册与作用域
+
+1. `defer` 在执行到该语句时**注册**；分支未执行、switch case 未命中时不会注册。
+   （实现用每个 defer 一个运行时布尔标志；条件注册不会误执行。）
+2. defer 作用域是**词法块级**：每个 `{ ... }` 是一个 defer 作用域；`switch` 的整个
+   case 体共享一个 switch 级 defer 作用域；函数体本身也是一个块。不是 Go 的函数级 defer。
+3. 同一作用域内按**后进先出（LIFO）**执行；内层作用域先于外层作用域退出。
+4. 延迟块内部可以再写 `defer`；内层 defer 在延迟块自己的作用域退出时执行，然后才继续
+   执行外层更早注册的 defer。
+
+### 2.2 求值时机（late evaluation）
+
+表达式形式和块形式都在**作用域退出时**求值/执行，而不是在注册时保存参数：
+
+```c
+int32 x = 1;
+defer add(x);
+x = 2;                  // 退出时 add(2)，不是 add(1)
+```
+
+这与 Go 的“实参在 defer 时立即求值”不同，语义上更接近 Zig 的作用域 defer。注册点只决定
+“是否执行”，不冻结值；块内的局部变量在块执行时创建，执行完销毁。
+
+### 2.3 控制流交互
+
+- `return`：先求值返回表达式，再执行所有待定 defer（内层到外层），最后 `ret`。返回表达式
+  的值不会因 defer 对变量的修改而改变。
+- `break` / `continue`：执行到对应循环/switch 边界为止的待定 defer，再跳转；外层作用域的
+  defer 不执行。
+- `switch`：case 组共享 switch 级作用域；fallthrough 不会在进入下一个 case 前提前执行上一个
+  case 的 defer；`break`、正常结束、未命中 case 都通过同一切换清理路径，未注册的 defer 由
+  运行时标志跳过。
+- lambda：lambda 拥有独立的 defer 作用域栈；lambda 内 `return`/defer 不会触发外层函数的
+  defer。
+- `defer` 块内的 `return` 会在清理过程中重入清理链，sema 直接拒绝：
+  `return is not allowed inside a defer block`。lambda 内的 `return` 属于 lambda，不受此限制。
+- `compile_only` 函数不能使用 defer（无运行时执行环境）。
+
+### 2.4 诊断与限制
+
+- `defer expr;` 必须带分号；`defer { ... }` 块后不要求分号。
+- 表达式形式接受任意表达式，结果丢弃；块形式可包含声明、循环、条件等普通语句。
+- 块内的声明只在延迟块执行时存在，不泄漏到外层。
 
 ## 2.5 `if` 初始化语句与 range-for（SG-21）`[impl]`
 

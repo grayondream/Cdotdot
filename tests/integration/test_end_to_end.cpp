@@ -167,6 +167,192 @@ TEST_F(EndToEndTest, DeferRunsOnContinue) {
     )", "defer_continue.cdd"), 3);
 }
 
+TEST_F(EndToEndTest, DeferBlockRunsAtScopeExitInReverseOrder) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            {
+                defer { add(1); add(2); }
+                defer { add(3); add(4); }
+            }
+            return g;
+        }
+    )", "defer_block_order.cdd"), 3412);
+}
+
+TEST_F(EndToEndTest, DeferBlockHasOwnScopeAndNestedDefer) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            {
+                defer {
+                    int32 x = 5;
+                    defer add(x);
+                    add(1);
+                    x = 9;
+                }
+            }
+            return g;
+        }
+    )", "defer_block_scope.cdd"), 19);
+}
+
+TEST_F(EndToEndTest, DeferInSwitchRunsAtSwitchExit) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            int32 i = 0;
+            while (i < 2) {
+                switch (i) {
+                    case 0: defer add(1); break;
+                    default: defer add(2); break;
+                }
+                add(9);
+                i = i + 1;
+            }
+            return g;
+        }
+    )", "defer_switch.cdd"), 1929);
+}
+
+TEST_F(EndToEndTest, DeferInUnmatchedSwitchCaseDoesNotRun) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            switch (5) {
+                case 0: defer add(1); break;
+                default: break;
+            }
+            add(9);
+            return g;
+        }
+    )", "defer_switch_nomatch.cdd"), 9);
+}
+
+TEST_F(EndToEndTest, DeferInSwitchFallthroughRunsAtSwitchExit) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            switch (0) {
+                case 0: defer add(1);
+                case 1: add(2); break;
+            }
+            return g;
+        }
+    )", "defer_switch_fallthrough.cdd"), 21);
+}
+
+TEST_F(EndToEndTest, DeferInLambdaDoesNotLeakOuterScope) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 tick() { g = g + 1; return 0; }
+        int32 main() {
+            {
+                defer tick();
+                auto f = []() { defer tick(); return 0; };
+                f();
+            }
+            return g;
+        }
+    )", "defer_lambda_scope.cdd"), 2);
+}
+
+TEST_F(EndToEndTest, DeferNestedScopesRunInnermostFirst) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            {
+                defer add(1);
+                { defer add(2); }
+                defer add(3);
+            }
+            return g;
+        }
+    )", "defer_nested_scope.cdd"), 231);
+}
+
+TEST_F(EndToEndTest, DeferOnlyRunsWhenRegistrationExecutes) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            {
+                if (0) defer add(1);
+                add(9);
+            }
+            return g;
+        }
+    )", "defer_conditional_false.cdd"), 9);
+}
+
+TEST_F(EndToEndTest, DeferConditionalRegistrationRunsWhenTrue) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            {
+                if (1) defer add(1);
+                add(9);
+            }
+            return g;
+        }
+    )", "defer_conditional_true.cdd"), 91);
+}
+
+TEST_F(EndToEndTest, DeferUsesValueAtScopeExit) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            {
+                int32 x = 1;
+                defer add(x);
+                x = 2;
+            }
+            return g;
+        }
+    )", "defer_late_value.cdd"), 2);
+}
+
+TEST_F(EndToEndTest, DeferBlockInTemplate) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        template<typename T>
+        T run(T v) {
+            defer { add(1); }
+            return v;
+        }
+        int32 main() {
+            run<int32>(2);
+            return g;
+        }
+    )", "defer_template.cdd"), 1);
+}
+
+TEST_F(EndToEndTest, DeferInSwitchContinueRunsBeforeNextIteration) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            for (int32 i = 0; i < 2; i = i + 1) {
+                switch (i) {
+                    case 0: defer add(1); continue;
+                    default: defer add(2); continue;
+                }
+                add(9);
+            }
+            return g;
+        }
+    )", "defer_switch_continue.cdd"), 12);
+}
+
 TEST_F(EndToEndTest, MultipleDeclarators) {
     EXPECT_EQ(runSource(R"(
         int32 main() {

@@ -33,14 +33,19 @@ llvm::Value* ExprStmtAST::codegen(CodegenContext& ctx) {
     return nullptr;
 }
 
-llvm::Value* CompoundStmtAST::codegen(CodegenContext& ctx) {
+namespace {
+// Emit a compound body in the current defer scope. Normal blocks own their
+// defer scope; switch case groups share the switch's scope so a fallthrough
+// does not fire the previous case's defers before the next case runs.
+llvm::Value* codegenCompoundBody(CompoundStmtAST& node, CodegenContext& ctx,
+                                 bool ownDeferScope) {
     llvm::Value* last = nullptr;
     // PAR-11 review C3: give each block its own variable scope (mirroring
     // sema). Without this a body-local that shadows a capture would register
     // into the lambda/function scope and read/write the captured storage.
     ctx.pushScope();
-    ctx.pushDeferScope();
-    for (auto& stmt : stmts) {
+    if (ownDeferScope) ctx.pushDeferScope();
+    for (auto& stmt : node.stmts) {
         // Stop generating the (unreachable) rest of the block once a
         // statement terminated it, e.g. after a return or break.
         if (ctx.getBuilder().GetInsertBlock()->getTerminator()) {
@@ -50,15 +55,22 @@ llvm::Value* CompoundStmtAST::codegen(CodegenContext& ctx) {
         last = stmt->codegen(ctx);
     }
 
-    if (ctx.getBuilder().GetInsertBlock()->getTerminator()) {
-        // A leaving statement (return/break/continue) already emitted the
-        // pending defers, so this scope must not emit them a second time.
-        ctx.discardDeferScope();
-    } else {
-        ctx.popDeferScope();
+    if (ownDeferScope) {
+        if (ctx.getBuilder().GetInsertBlock()->getTerminator()) {
+            // A leaving statement (return/break/continue) already emitted the
+            // pending defers, so this scope must not emit them a second time.
+            ctx.discardDeferScope();
+        } else {
+            ctx.popDeferScope();
+        }
     }
     ctx.popScope();
     return last;
+}
+} // namespace
+
+llvm::Value* CompoundStmtAST::codegen(CodegenContext& ctx) {
+    return codegenCompoundBody(*this, ctx, true);
 }
 
 llvm::Value* ReturnStmtAST::codegen(CodegenContext& ctx) {
@@ -373,8 +385,13 @@ llvm::Value* SwitchStmtAST::codegen(CodegenContext& ctx) {
     auto& builder = ctx.getBuilder();
     llvm::Function* func = builder.GetInsertBlock()->getParent();
     llvm::BasicBlock* endBB = llvm::BasicBlock::Create(ctx.getContext(), "switch.end", func);
+    llvm::BasicBlock* cleanupBB = llvm::BasicBlock::Create(ctx.getContext(), "switch.cleanup", func);
 
-    ctx.pushBreakBlock(endBB);
+    // The switch body is one defer scope. `break` targets the cleanup block
+    // (and must not emit the switch scope itself); fallthrough and normal exit
+    // reach it too, so registered defers fire exactly once at switch exit.
+    ctx.pushDeferScope();
+    ctx.pushBreakBlock(cleanupBB);
 
     std::vector<llvm::BasicBlock*> caseBBs;
     caseBBs.reserve(cases.size());
@@ -397,7 +414,7 @@ llvm::Value* SwitchStmtAST::codegen(CodegenContext& ctx) {
         caseConsts[i] = constInt;
     }
 
-    llvm::SwitchInst* switchInst = builder.CreateSwitch(condVal, endBB, cases.size());
+    llvm::SwitchInst* switchInst = builder.CreateSwitch(condVal, cleanupBB, cases.size());
     for (size_t i = 0; i < cases.size(); ++i) {
         if (caseConsts[i]) {
             switchInst->addCase(caseConsts[i], caseBBs[i]);
@@ -407,17 +424,28 @@ llvm::Value* SwitchStmtAST::codegen(CodegenContext& ctx) {
     }
 
     // Emit the bodies in source order, falling through to the next case (C
-    // semantics) unless the body already terminated.
+    // semantics) unless the body already terminated. Case groups share the
+    // switch defer scope (see codegenCompoundBody).
     for (size_t i = 0; i < cases.size(); ++i) {
         builder.SetInsertPoint(caseBBs[i]);
-        cases[i]->codegen(ctx);
+        if (auto* group = dynamic_cast<CompoundStmtAST*>(cases[i].get())) {
+            codegenCompoundBody(*group, ctx, false);
+        } else {
+            cases[i]->codegen(ctx);
+        }
         if (!builder.GetInsertBlock()->getTerminator()) {
-            llvm::BasicBlock* next = (i + 1 < cases.size()) ? caseBBs[i + 1] : endBB;
+            llvm::BasicBlock* next = (i + 1 < cases.size()) ? caseBBs[i + 1]
+                                                             : cleanupBB;
             builder.CreateBr(next);
         }
     }
 
     ctx.popBreakBlock();
+    builder.SetInsertPoint(cleanupBB);
+    ctx.popDeferScope();
+    if (!builder.GetInsertBlock()->getTerminator()) {
+        builder.CreateBr(endBB);
+    }
     builder.SetInsertPoint(endBB);
     return nullptr;
 }

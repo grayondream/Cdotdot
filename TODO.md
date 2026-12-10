@@ -1,3 +1,4 @@
+> **进度快照（2026-12-10，defer 完善）**：`defer {}` 块形式、switch 级 defer 作用域、条件注册标志、lambda/函数 defer 隔离、模板块克隆、`return`/`break`/`continue` 边界与文档/测试全部收口；全量 **2131/2131** 通过，`examples/all_features.cdd` 输出 `ALL FEATURES OK`。未 push。
 > **进度快照（2026-12-09，最终验收）**：string-as-library 完成并通过 fresh-context 复审；I1/I3/I4/I5/I6 已修复，I2 文档按语言限制收口。全量 **2115/2115**，`ALL FEATURES OK`，quick benchmark 16/16 checksum。未 push。
 > **进度快照（2026-12-09，string-as-library 完成）**：Task 1-12 完成；最终 API `string`/`string_view` 位于 `std.string`，编译器只保留 `"..."` → `const char*`。全量 **2111/2111**，`all_features` 输出 `ALL FEATURES OK`，quick benchmark 16/16 checksum 通过；有意的源码/ABI 破坏，未 push。
 > **进度快照（2026-12-09，string-as-library Task 11）**：最终 API 已统一为 `string`/`string_view`；全量 **2111/2111**，`all_features` 输出 `ALL FEATURES OK`。
@@ -312,7 +313,7 @@
 - `[~]` **SEM-15** `(新)` **求值顺序与序列点**：表达式/函数实参求值顺序，对齐 C 标准（细化 SEM-13）。（草案见 `docs/spec/semantics.md`）
 - `[~]` **SEM-16** `(新)` **重载解析规则**：可行候选、最佳匹配、歧义诊断、模板实例参与（细化 FUN-07/GEN-06）。（现状+目标见 `docs/spec/semantics.md`）
 - `[x]` **SEM-17** 可重载运算符集合与签名约定。**完成**（2026-10-20）：声明侧与调用侧集合收敛为 `+ - * / % == != < > <= >= && || & | ^ << >> ~ ! ++ -- [] ()`；一元/前后缀、二元补齐、下标与调用重载调用点全部生效；重载 `&&`/`||` 不短路。见 `docs/spec/semantics.md` §4。
-- `[~]` **SEM-18** `(新)` **`defer` 语义**：注册顺序、作用域退出执行顺序、与 `return`/`break`/`continue` 的交互（细化 FUN-10）。（现状+待冻结见 `docs/spec/semantics.md`）
+- `[x]` **SEM-18** **`defer` 语义**：表达式/块形式、注册顺序、作用域退出 LIFO、条件注册、`return`/`break`/`continue`/switch/lambda 交互。**完成**（2026-12-10，见 `docs/spec/semantics.md` §2）。
 
 ---
 
@@ -368,7 +369,7 @@
 - `[ ]` **FUN-07** `(已实现)` 函数重载；补文档与测试。
 - `[ ]` **FUN-08** `(已实现)` 运算符重载 `operator`；补文档与测试。
 - `[x]` **FUN-09** `(新)` 默认参数（**不做**命名参数，见 DEC-04）。**完成**（2026-10-19）：`T name = const-expr` 仅尾随参数、值须编译期常量；`OverloadSet::resolve` 区间化（`[minArgs, paramCount]`）+ 并列偏好少默认；调用点折叠暂存 + codegen 补参（CallExprAST/MethodCallExprAST）。
-- `[ ]` **FUN-10** `(已实现)` `defer`；补测试与文档。
+- `[x]` **FUN-10** **`defer`**：表达式与块形式、作用域级 LIFO、条件注册、switch/lambda/模板边界、诊断与测试。**完成**（2026-12-10）。
 - `[x]` **FUN-11** `(已实现)` `constexpr` 函数/常量；与 `compile_time` 关系已定（DEC-05：并存 + 共享内核，2026-10-06）。
 - `[~]` **FUN-12** `(新)` 程序入口约定：`main` 签名/参数/返回值，JIT 与原生一致（见 DEC-19）。**部分完成（2026-11-18）**：`main(int32 argc, char** argv)` 现在按 C 符号 `main` 出码并可链接运行；`CompilerDriverTest.MainWithArgsLinksAndRuns` 覆盖。JIT 入口统一与返回值约定仍待收口。
 - `[ ]` **FUN-13** `(新)` 重载解析实现入口与诊断（实现 SEM-16）。
@@ -1060,8 +1061,9 @@ defer { f(); }                          // defer 块
 ```
 
 - **2026-12-02 部分完成**：`if-init`（声明/表达式初始化，作用域覆盖 condition/then/else）与 `range-for`（定长数组、`T[]` Slice、`string_view`、`string`；按值/`T&`/`auto`，range 表达式只求值一次）已实现，新增 `SyntaxGapsE2E` 与 parser 回归。
-- 仍未实现：`case 1 ... 3`、`defer { ... }` 块形式。通用 `begin/end` 迭代器协议仍未引入；`Vec` 等容器需先转数组/Slice 视图。
-- 目标：`case range` 与 `defer` 块仍待裁决；range-for 后续若要覆盖库容器，应单独定义协议。
+- **2026-12-10 完成**：`defer { ... }` 块形式已实现；defer 语义冻结为作用域级 LIFO、退出时求值，覆盖 switch/lambda/模板/条件注册/控制流边界。
+- 仍未实现：`case 1 ... 3`。通用 `begin/end` 迭代器协议仍未引入；`Vec` 等容器需先转数组/Slice 视图。
+- 目标：`case range` 仍待裁决；range-for 后续若要覆盖库容器，应单独定义协议。
 - 关联：BASE-04、FUN-10、SEM-18。
 
 #### SG-22 struct/class 成员扩展 `[ext][P2]`

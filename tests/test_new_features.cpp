@@ -167,6 +167,22 @@ TEST_F(NewFeaturesTest, DeferStatement) {
     EXPECT_TRUE(parser.getErrors().empty());
 }
 
+TEST_F(NewFeaturesTest, DeferBlockStatement) {
+    std::string source = R"(
+        void close(int32 fd);
+        int32 main() {
+            int32 fd = 5;
+            defer { close(fd); close(fd + 1); }
+            return 0;
+        }
+    )";
+    Lexer lexer("test.c", source);
+    Parser parser(lexer.tokenize());
+    auto ast = parser.parse();
+    EXPECT_NE(ast, nullptr);
+    EXPECT_TRUE(parser.getErrors().empty());
+}
+
 TEST_F(NewFeaturesTest, ModuleSystem) {
     std::string source = R"(
         module mymodule;

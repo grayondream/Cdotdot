@@ -3232,6 +3232,39 @@ TEST(LambdaSemaGaps, CaptureAllDiscoversDefer) {
     )"));
 }
 
+TEST(DeferSema, ReturnInsideDeferBlockIsRejected) {
+    EXPECT_FALSE(analyzeOk(R"(
+        int32 main() {
+            defer { return 1; }
+            return 0;
+        }
+    )"));
+}
+
+TEST(DeferSema, ReturnInsideLambdaInDeferBlockIsAllowed) {
+    EXPECT_TRUE(analyzeOk(R"(
+        int32 main() {
+            defer {
+                auto f = []() { return 1; };
+                f();
+            }
+            return 0;
+        }
+    )"));
+}
+
+TEST(LambdaSemaGaps, CaptureAllDiscoversDeferBlock) {
+    EXPECT_TRUE(analyzeOk(R"(
+        void cleanup(int32 v) {}
+        int32 main() {
+            int32 x = 1;
+            auto f = [=]() { defer { cleanup(x); } };
+            f();
+            return 0;
+        }
+    )"));
+}
+
 TEST(LambdaSemaGaps, CaptureAllDiscoversCompileTimeIf) {
     EXPECT_TRUE(analyzeOk(R"(
         int32 main() {

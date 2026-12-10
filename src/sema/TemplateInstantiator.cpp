@@ -490,7 +490,7 @@ std::unique_ptr<StmtAST> TemplateInstantiator::cloneStmt(const StmtAST* s) {
         cloned->iterations = cr->iterations;
         out = std::unique_ptr<StmtAST>(cloned);
     } else if (auto* df = dynamic_cast<const DeferStmtAST*>(s)) {
-        out = std::make_unique<DeferStmtAST>(cloneExpr(df->callExpr.get()));
+        out = std::make_unique<DeferStmtAST>(cloneStmt(df->body.get()));
     } else if (auto* ds = dynamic_cast<const DeclStmtAST*>(s)) {
         out = std::make_unique<DeclStmtAST>(cloneDeclInternal(*ds->decl));
     } else {

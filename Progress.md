@@ -2164,3 +2164,15 @@
 - 更新 `semantics.md`/`keywords.md` 的 range-for、自动清理、字面量类型描述；更新设计 D18（find 只接受 string_view，比较保留自由 operator）。
 - 清理过时注释/错误文案/未用变量，删除空转的 `SplitDestroyRejectsStringSlices`。
 - 最终验证：全量 **2115/2115**；`ALL FEATURES OK`；quick benchmark 16/16 checksum 通过。
+
+
+## 2026-12-10 完善 defer
+
+- 新增 `defer { ... }` 块形式：AST 统一保存 body（表达式包装为 `ExprStmtAST`，块直接保存 `CompoundStmtAST`）；parser/sema/codegen/模板实例化/lambda 捕获扫描全链路接入。
+- defer 作用域冻结：词法块级、LIFO、退出时求值；switch 的 case 组共享 switch 级作用域，fallthrough/break/未命中 case 走统一清理路径。
+- 增加每个 defer 的运行时注册标志：只有实际执行到 defer 语句才在退出时运行，条件分支/未命中 case 不会误执行。
+- 修复 deferred block 执行期间 push/pop defer scope 导致 `deferScopes` 重分配、引用/迭代器失效的崩溃（改为先复制 action 列表再执行）。
+- 修复 lambda/嵌套函数 defer 隔离：新增 function defer base 栈，lambda return 只清理自身作用域，不再跨函数引用外层 alloca。
+- sema 拒绝 `defer {}` 内的 `return`（会重入清理链）；lambda 内 return 不受影响。
+- 测试：块顺序/嵌套作用域、条件注册 true/false、late evaluation、switch break/fallthrough/continue/no-match、lambda 隔离、模板实例化、捕获扫描、return 诊断。
+- 验证：全量 **2131/2131**；`examples/all_features.cdd` 输出 `ALL FEATURES OK`。

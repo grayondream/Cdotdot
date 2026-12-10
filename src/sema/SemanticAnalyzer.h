@@ -218,6 +218,10 @@ private:
     std::unordered_set<std::string>* initLocals = nullptr;
     std::unordered_set<std::string> initWarned;
 
+    // A `return` inside a defer block would re-run the cleanup (including the
+    // block itself) while it is already executing; reject it in sema.
+    int deferBodyDepth = 0;
+
     // Enumerators by scoped key (e.g. "RED", "A_Red"): type + integer value.
     std::unordered_map<std::string, std::pair<Type*, int>> enumConstants;
 

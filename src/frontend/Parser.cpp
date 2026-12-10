@@ -1768,13 +1768,23 @@ std::unique_ptr<StmtAST> Parser::parseStmt() {
     // defer statement
     if (peek() && peek()->type == TokenType::TOKEN_DEFER) {
         advance(); // 消耗 "defer"
-        auto callExpr = parseExpr();
-        if (!callExpr) {
-            errorUnexpected("expected expression after 'defer'");
-            return nullptr;
+        std::unique_ptr<StmtAST> body;
+        if (peek() && peek()->type == TokenType::TOKEN_LBRACE) {
+            body = parseStmt();
+            if (!body) {
+                errorUnexpected("expected block after 'defer'");
+                return nullptr;
+            }
+        } else {
+            auto callExpr = parseExpr();
+            if (!callExpr) {
+                errorUnexpected("expected expression or block after 'defer'");
+                return nullptr;
+            }
+            expect(TokenType::TOKEN_SEMICOLON, "expected ';' after defer statement");
+            body = std::make_unique<ExprStmtAST>(std::move(callExpr));
         }
-        expect(TokenType::TOKEN_SEMICOLON, "expected ';' after defer statement");
-        auto stmt = std::make_unique<DeferStmtAST>(std::move(callExpr));
+        auto stmt = std::make_unique<DeferStmtAST>(std::move(body));
         if (stmtStart) {
             stmt->setLocation(stmtStart->filename, stmtStart->line, stmtStart->column);
         }

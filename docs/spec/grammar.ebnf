@@ -322,8 +322,8 @@ switch-label        = 'case' , const-expr , ':' | 'default' , ':' ;
 break-statement     = 'break' , ';' ;
 continue-statement  = 'continue' , ';' ;
 return-statement    = 'return' , [ expr ] , ';' ;
-defer-statement     = 'defer' , expr , ';' ;
-(* [plan] defer 精确语义见 SEM-18 / FUN-10 *)
+defer-statement     = 'defer' , ( block | expr , ';' ) ;
+(* [impl] SEM-18 / FUN-10：块形式与表达式形式；作用域级 LIFO，退出时求值 *)
 
 compile-time-if     = 'compile_time' , '.' , 'if' , '(' , const-expr , ')' , block , [ 'else' , block ] ;
 (* [impl] CT-03 *)

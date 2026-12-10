@@ -7011,7 +7011,7 @@ void SemanticAnalyzer::collectUsedNamesStmt(StmtAST* stmt, std::unordered_set<st
         return;
     }
     if (auto* df = dynamic_cast<DeferStmtAST*>(stmt)) {
-        collectUsedNames(df->callExpr.get(), out);
+        collectUsedNamesStmt(df->body.get(), out);
         return;
     }
     if (auto* ctif = dynamic_cast<CompileTimeIfStmtAST*>(stmt)) {
@@ -7478,7 +7478,10 @@ void SemanticAnalyzer::visit(LambdaExprAST& node) {
         }
         // 惰性推断：visit(ReturnStmtAST) 在遍历 body 时用首个带值 return
         // 的类型更新 frame 与伪函数返回类型；无带值 return → void。
+        const int savedDeferDepth = deferBodyDepth;
+        deferBodyDepth = 0; // a lambda's return belongs to the lambda
         visit(*node.body);
+        deferBodyDepth = savedDeferDepth;
         const bool inferHere = lambdaFrames.back().inferReturn;
         Type* inferredType = lambdaFrames.back().inferredReturn;
         lambdaFrames.pop_back();
@@ -7995,6 +7998,10 @@ void SemanticAnalyzer::checkClosureReturnEscape(Type* returnValueType,
 }
 
 void SemanticAnalyzer::visit(ReturnStmtAST& node) {
+    if (deferBodyDepth > 0) {
+        emitError("return is not allowed inside a defer block", node);
+        return;
+    }
     // PAR-11 Task 3: the innermost lambda may infer its return type from the
     // first genuinely non-void value return seen during body traversal.
     // Analyze the expression exactly once here (the old pre-scan analyzed it a
@@ -11534,9 +11541,11 @@ void SemanticAnalyzer::visit(DeferStmtAST& node) {
                       "' cannot use defer", node);
         return;
     }
-    // defer 语句：检查表达式是否有效
-    if (node.callExpr) {
-        visit(*node.callExpr);
+    // Defer body is analyzed at registration; codegen emits it at scope exit.
+    if (node.body) {
+        ++deferBodyDepth;
+        visit(*node.body);
+        --deferBodyDepth;
     }
 }
 

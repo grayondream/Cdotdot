@@ -343,10 +343,12 @@ public:
 
 class DeferStmtAST : public StmtAST {
 public:
-    std::unique_ptr<ExprAST> callExpr;
+    // Expression form is wrapped in ExprStmtAST; block form stores the
+    // CompoundStmtAST directly. Both execute when the enclosing scope exits.
+    std::unique_ptr<StmtAST> body;
 
-    explicit DeferStmtAST(std::unique_ptr<ExprAST> call)
-        : callExpr(std::move(call)) {}
+    explicit DeferStmtAST(std::unique_ptr<StmtAST> b)
+        : body(std::move(b)) {}
     llvm::Value* codegen(CodegenContext& ctx) override;
 };
 

@@ -4,6 +4,7 @@
 #include "ast/LayoutBuilder.h"
 #include "ast/Mangle.h"
 #include "ast/Expr.h"
+#include "ast/Stmt.h"
 #include "ast/Symbol.h"
 #include "support/Log.h"
 #include "llvm/IR/DebugInfo.h"
@@ -530,18 +531,57 @@ void CodegenContext::pushDeferScope() {
     deferScopes.emplace_back();
 }
 
-void CodegenContext::addDefer(ExprAST* expr) {
-    if (expr && !deferScopes.empty()) {
-        deferScopes.back().push_back(expr);
+void CodegenContext::addDefer(StmtAST* stmt) {
+    if (!stmt || deferScopes.empty()) return;
+    // A defer inside a conditional/switch case must only run if the defer
+    // statement actually executed. Initialise the flag in the entry block and
+    // set it at the registration point.
+    llvm::Type* i1Ty = llvm::Type::getInt1Ty(*context);
+    llvm::AllocaInst* active = createEntryAlloca(i1Ty, "defer.active");
+    if (llvm::BasicBlock* current = builder.GetInsertBlock()) {
+        if (llvm::Function* fn = current->getParent()) {
+            llvm::BasicBlock& entry = fn->getEntryBlock();
+            auto savedIP = builder.saveIP();
+            auto insertPt = active->getIterator();
+            ++insertPt; // immediately after the alloca, never before it
+            builder.SetInsertPoint(&entry, insertPt);
+            builder.CreateStore(llvm::ConstantInt::getFalse(*context), active);
+            builder.restoreIP(savedIP);
+        }
     }
+    builder.CreateStore(llvm::ConstantInt::getTrue(*context), active);
+    deferScopes.back().push_back({stmt, active});
 }
 
 void CodegenContext::emitDefersFrom(size_t depth) {
     if (depth > deferScopes.size()) return;
+    llvm::Type* i1Ty = llvm::Type::getInt1Ty(*context);
+    // Copy each scope's entries before invoking user code: a deferred block
+    // may push/pop its own nested defer scopes, reallocating deferScopes and
+    // invalidating references/iterators into it.
     for (size_t i = deferScopes.size(); i > depth; --i) {
-        auto& scope = deferScopes[i - 1];
-        for (auto it = scope.rbegin(); it != scope.rend(); ++it) {
-            if (*it) (*it)->codegen(*this);
+        std::vector<DeferredAction> actions;
+        if (i - 1 < deferScopes.size()) actions = deferScopes[i - 1];
+        for (auto it = actions.rbegin(); it != actions.rend(); ++it) {
+            DeferredAction action = *it;
+            if (!action.stmt || !action.active) continue;
+            llvm::BasicBlock* callBB = llvm::BasicBlock::Create(
+                *context, "defer.call",
+                builder.GetInsertBlock()->getParent());
+            llvm::BasicBlock* contBB = llvm::BasicBlock::Create(
+                *context, "defer.cont",
+                builder.GetInsertBlock()->getParent());
+            llvm::Value* live = builder.CreateLoad(i1Ty, action.active,
+                                                   "defer.live");
+            builder.CreateCondBr(live, callBB, contBB);
+            builder.SetInsertPoint(callBB);
+            action.stmt->codegen(*this);
+            if (!builder.GetInsertBlock()->getTerminator()) {
+                builder.CreateStore(llvm::ConstantInt::getFalse(*context),
+                                    action.active);
+                builder.CreateBr(contBB);
+            }
+            builder.SetInsertPoint(contBB);
         }
     }
 }
@@ -559,7 +599,16 @@ void CodegenContext::discardDeferScope() {
 }
 
 void CodegenContext::emitAllDefers() {
-    emitDefersFrom(0);
+    size_t base = functionDeferBases.empty() ? 0 : functionDeferBases.back();
+    emitDefersFrom(base);
+}
+
+void CodegenContext::pushFunctionDeferBase() {
+    functionDeferBases.push_back(deferScopes.size());
+}
+
+void CodegenContext::popFunctionDeferBase() {
+    if (!functionDeferBases.empty()) functionDeferBases.pop_back();
 }
 
 size_t CodegenContext::getBreakDeferBoundary() const {
