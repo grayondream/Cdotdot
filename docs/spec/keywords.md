@@ -57,7 +57,7 @@
 | `switch` `case` `default` | `[impl]` | 允许贯穿 |
 | `break` `continue` | `[impl]` | |
 | `return` | `[impl]` | `return;` 与 `return expr;` 均支持 |
-| `defer` | `[impl]` | 语义待冻结，见 SEM-18 / FUN-10 |
+| `defer` | `[impl]` | 表达式与块形式；作用域级 LIFO、退出时求值，见 SEM-18 / FUN-10 |
 | `goto` | `[removed]` | 已连同标签语句移除（NG-01/P0-01）：不再有 token、AST、解析或代码生成 |
 
 ## 4. 类型构造 / 声明

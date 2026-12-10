@@ -57,7 +57,15 @@ x = 2;                  // 退出时 add(2)，不是 add(1)
 - lambda：lambda 拥有独立的 defer 作用域栈；lambda 内 `return`/defer 不会触发外层函数的
   defer。
 - `defer` 块内的 `return` 会在清理过程中重入清理链，sema 直接拒绝：
-  `return is not allowed inside a defer block`。lambda 内的 `return` 属于 lambda，不受此限制。
+  `return is not allowed inside a defer block`。lambda/嵌套函数内的 `return` 属于它们自己，不受限制。
+- 从 `defer` 块内 `break`/`continue` 到块外（即目标循环/switch 不在该 defer 块内）同样会重入清理链，
+  sema 拒绝：`break cannot leave a defer block` / `continue cannot leave a defer block`。defer 块内
+  自己声明的循环/switch 的 `break`/`continue` 是允许的。
+- switch case 组中声明的局部变量，在 switch 清理执行 deferred action 时仍按其声明作用域解析；
+  实现保留已退出的声明 Scope（不销毁 symbol 表）并在清理时临时进入该 Scope。
+- 没有花括号的 `for (... ) defer expr;` / `if (...) defer expr;` 的 defer 属于**外层块**，不是
+  每次迭代/分支各一个作用域；该语句只注册一个 action（布尔标志），因此在外层块退出时执行一次。
+  需要逐轮清理时请写 `for (...) { defer ...; }`。
 - `compile_only` 函数不能使用 defer（无运行时执行环境）。
 
 ### 2.4 诊断与限制

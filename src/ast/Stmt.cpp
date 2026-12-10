@@ -425,7 +425,9 @@ llvm::Value* SwitchStmtAST::codegen(CodegenContext& ctx) {
 
     // Emit the bodies in source order, falling through to the next case (C
     // semantics) unless the body already terminated. Case groups share the
-    // switch defer scope (see codegenCompoundBody).
+    // switch defer scope (see codegenCompoundBody); actions keep their
+    // declaring Scope* so case-local cleanup still resolves after the scope
+    // is retired.
     for (size_t i = 0; i < cases.size(); ++i) {
         builder.SetInsertPoint(caseBBs[i]);
         if (auto* group = dynamic_cast<CompoundStmtAST*>(cases[i].get())) {

@@ -201,18 +201,28 @@ void CodegenContext::finalizeDebugInfo() {
 }
 
 void CodegenContext::pushScope() {
-    Scope* parent = scopes.empty() ? nullptr : scopes.back().get();
+    Scope* parent = scopes.empty() ? nullptr : currentScope();
     scopes.push_back(std::make_unique<Scope>(parent));
+    if (forcedScope) {
+        forcedScopeParents.push_back(forcedScope);
+        forcedScope = scopes.back().get();
+    }
 }
 
 void CodegenContext::popScope() {
     if (scopes.size() > 1) {
+        if (forcedScope && forcedScope == scopes.back().get() &&
+            !forcedScopeParents.empty()) {
+            forcedScope = forcedScopeParents.back();
+            forcedScopeParents.pop_back();
+        }
+        retiredScopes.push_back(std::move(scopes.back()));
         scopes.pop_back();
     }
 }
 
 Scope* CodegenContext::currentScope() {
-    return scopes.back().get();
+    return forcedScope ? forcedScope : scopes.back().get();
 }
 
 bool CodegenContext::isGlobalScope() const {
@@ -550,39 +560,52 @@ void CodegenContext::addDefer(StmtAST* stmt) {
         }
     }
     builder.CreateStore(llvm::ConstantInt::getTrue(*context), active);
-    deferScopes.back().push_back({stmt, active});
+    deferScopes.back().push_back({stmt, active, currentScope()});
+}
+
+void CodegenContext::emitDeferActions(
+    const std::vector<DeferredAction>& actions) {
+    llvm::Type* i1Ty = llvm::Type::getInt1Ty(*context);
+    for (auto it = actions.rbegin(); it != actions.rend(); ++it) {
+        DeferredAction action = *it;
+        if (!action.stmt || !action.active) continue;
+        llvm::BasicBlock* callBB = llvm::BasicBlock::Create(
+            *context, "defer.call", builder.GetInsertBlock()->getParent());
+        llvm::BasicBlock* contBB = llvm::BasicBlock::Create(
+            *context, "defer.cont", builder.GetInsertBlock()->getParent());
+        llvm::Value* live = builder.CreateLoad(i1Ty, action.active,
+                                               "defer.live");
+        builder.CreateCondBr(live, callBB, contBB);
+        builder.SetInsertPoint(callBB);
+        Scope* savedScope = forcedScope;
+        size_t savedParents = forcedScopeParents.size();
+        forcedScope = action.scope;
+        action.stmt->codegen(*this);
+        forcedScopeParents.resize(savedParents);
+        forcedScope = savedScope;
+        if (!builder.GetInsertBlock()->getTerminator()) {
+            builder.CreateStore(llvm::ConstantInt::getFalse(*context),
+                                action.active);
+            builder.CreateBr(contBB);
+        }
+        builder.SetInsertPoint(contBB);
+    }
 }
 
 void CodegenContext::emitDefersFrom(size_t depth) {
     if (depth > deferScopes.size()) return;
-    llvm::Type* i1Ty = llvm::Type::getInt1Ty(*context);
     // Copy each scope's entries before invoking user code: a deferred block
     // may push/pop its own nested defer scopes, reallocating deferScopes and
-    // invalidating references/iterators into it.
+    // invalidating references/iterators into it. The emittingScopes guard
+    // prevents an escaping break/continue from re-entering a scope whose
+    // cleanup is already in progress.
     for (size_t i = deferScopes.size(); i > depth; --i) {
-        std::vector<DeferredAction> actions;
-        if (i - 1 < deferScopes.size()) actions = deferScopes[i - 1];
-        for (auto it = actions.rbegin(); it != actions.rend(); ++it) {
-            DeferredAction action = *it;
-            if (!action.stmt || !action.active) continue;
-            llvm::BasicBlock* callBB = llvm::BasicBlock::Create(
-                *context, "defer.call",
-                builder.GetInsertBlock()->getParent());
-            llvm::BasicBlock* contBB = llvm::BasicBlock::Create(
-                *context, "defer.cont",
-                builder.GetInsertBlock()->getParent());
-            llvm::Value* live = builder.CreateLoad(i1Ty, action.active,
-                                                   "defer.live");
-            builder.CreateCondBr(live, callBB, contBB);
-            builder.SetInsertPoint(callBB);
-            action.stmt->codegen(*this);
-            if (!builder.GetInsertBlock()->getTerminator()) {
-                builder.CreateStore(llvm::ConstantInt::getFalse(*context),
-                                    action.active);
-                builder.CreateBr(contBB);
-            }
-            builder.SetInsertPoint(contBB);
-        }
+        size_t idx = i - 1;
+        if (idx >= deferScopes.size()) continue;
+        if (!emittingDeferScopes.insert(idx).second) continue;
+        std::vector<DeferredAction> actions = deferScopes[idx];
+        emitDeferActions(actions);
+        emittingDeferScopes.erase(idx);
     }
 }
 

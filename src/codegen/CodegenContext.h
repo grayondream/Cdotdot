@@ -8,6 +8,7 @@
 #include "ast/Symbol.h"
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 class Type;
 class ExprAST;
@@ -193,6 +194,12 @@ private:
     llvm::IRBuilder<> builder;
     std::unique_ptr<llvm::Module> module;
     std::vector<std::unique_ptr<Scope>> scopes;
+    // Scopes popped during codegen are retained because deferred actions may
+    // outlive their declaring lexical scope (e.g. a switch case-local). The
+    // action stores that Scope* and codegen temporarily enters it.
+    std::vector<std::unique_ptr<Scope>> retiredScopes;
+    Scope* forcedScope = nullptr;
+    std::vector<Scope*> forcedScopeParents;
 
     std::unique_ptr<llvm::DIBuilder> diBuilder;
     llvm::DIFile* diFile{nullptr};
@@ -206,8 +213,11 @@ private:
     struct DeferredAction {
         StmtAST* stmt = nullptr;
         llvm::AllocaInst* active = nullptr;
+        Scope* scope = nullptr; // declaring lexical scope, kept alive
     };
+    void emitDeferActions(const std::vector<DeferredAction>& actions);
     std::vector<std::vector<DeferredAction>> deferScopes;
+    std::unordered_set<size_t> emittingDeferScopes;
     std::vector<size_t> breakDeferBoundaries;
     std::vector<size_t> continueDeferBoundaries;
     std::vector<size_t> functionDeferBases;

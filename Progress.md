@@ -2176,3 +2176,13 @@
 - sema 拒绝 `defer {}` 内的 `return`（会重入清理链）；lambda 内 return 不受影响。
 - 测试：块顺序/嵌套作用域、条件注册 true/false、late evaluation、switch break/fallthrough/continue/no-match、lambda 隔离、模板实例化、捕获扫描、return 诊断。
 - 验证：全量 **2131/2131**；`examples/all_features.cdd` 输出 `ALL FEATURES OK`。
+
+
+## 2026-12-10 defer 复审修复
+
+- 修复 switch case 局部变量在 cleanup 时已出作用域：DeferredAction 记录声明时的 `Scope*`，已退出的 Scope 保留在 `retiredScopes`，清理时临时进入该 Scope 解析变量；覆盖 case 局部/遮蔽、fallthrough LIFO、return/continue 路径。
+- 修复 `defer {}` 内 escaping `break`/`continue` 导致清理递归/崩溃：sema 增加 loop/switch 深度，只拒绝目标在 defer 块外的控制转移；defer 块内自声明的循环/switch 允许。
+- 增加 `emittingDeferScopes` 重入防护；嵌套函数体重置 defer/loop 深度，避免把内部 return 误判为 defer 内 return。
+- 新增回归：case 局部变量（表达式/块形式、遮蔽）、switch fallthrough/return/continue 局部清理、返回表达式先于清理、break/continue 诊断与允许的内层循环/switch、嵌套函数/lambda return。
+- 文档补充 case 局部解析、break/continue 限制、无花括号循环/if 的注册语义；`keywords.md` 状态同步。
+- 最终验证：全量 **2144/2144**；`examples/all_features.cdd` 输出 `ALL FEATURES OK`。

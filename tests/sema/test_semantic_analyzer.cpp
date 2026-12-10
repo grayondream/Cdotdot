@@ -3241,6 +3241,80 @@ TEST(DeferSema, ReturnInsideDeferBlockIsRejected) {
     )"));
 }
 
+TEST(DeferSema, BreakCannotEscapeDeferBlock) {
+    EXPECT_FALSE(analyzeOk(R"(
+        int32 main() {
+            for (int32 i = 0; i < 2; i = i + 1) {
+                defer { break; }
+            }
+            return 0;
+        }
+    )"));
+}
+
+TEST(DeferSema, ReturnInsideNestedFunctionInDeferBlockIsAllowed) {
+    EXPECT_TRUE(analyzeOk(R"(
+        int32 main() {
+            defer {
+                int32 f() { return 7; }
+                f();
+            }
+            return 0;
+        }
+    )"));
+}
+
+TEST(DeferSema, ContinueInsideLoopInDeferBlockIsAllowed) {
+    EXPECT_TRUE(analyzeOk(R"(
+        int32 main() {
+            defer {
+                for (int32 i = 0; i < 2; i = i + 1) {
+                    continue;
+                }
+            }
+            return 0;
+        }
+    )"));
+}
+
+TEST(DeferSema, ContinueCannotEscapeDeferBlock) {
+    EXPECT_FALSE(analyzeOk(R"(
+        int32 main() {
+            for (int32 i = 0; i < 2; i = i + 1) {
+                defer { continue; }
+            }
+            return 0;
+        }
+    )"));
+}
+
+TEST(DeferSema, BreakInsideLoopInDeferBlockIsAllowed) {
+    EXPECT_TRUE(analyzeOk(R"(
+        int32 main() {
+            defer {
+                for (int32 i = 0; i < 2; i = i + 1) {
+                    break;
+                }
+            }
+            return 0;
+        }
+    )"));
+}
+
+TEST(DeferSema, BreakInsideSwitchInDeferBlockIsAllowed) {
+    EXPECT_TRUE(analyzeOk(R"(
+        int32 main() {
+            defer {
+                switch (0) {
+                    case 0: break;
+                    default: break;
+                }
+            }
+            return 0;
+        }
+    )"));
+}
+
 TEST(DeferSema, ReturnInsideLambdaInDeferBlockIsAllowed) {
     EXPECT_TRUE(analyzeOk(R"(
         int32 main() {

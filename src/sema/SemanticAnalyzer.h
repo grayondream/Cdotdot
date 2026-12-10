@@ -219,8 +219,12 @@ private:
     std::unordered_set<std::string> initWarned;
 
     // A `return` inside a defer block would re-run the cleanup (including the
-    // block itself) while it is already executing; reject it in sema.
+    // block itself) while it is already executing; reject it in sema. A
+    // break/continue is allowed only when it targets a loop/switch declared
+    // inside that same defer body.
     int deferBodyDepth = 0;
+    int loopDepth = 0;
+    std::vector<int> deferBodyLoopDepths;
 
     // Enumerators by scoped key (e.g. "RED", "A_Red"): type + integer value.
     std::unordered_map<std::string, std::pair<Type*, int>> enumConstants;

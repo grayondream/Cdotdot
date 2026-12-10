@@ -1,4 +1,4 @@
-> **进度快照（2026-12-10，defer 完善）**：`defer {}` 块形式、switch 级 defer 作用域、条件注册标志、lambda/函数 defer 隔离、模板块克隆、`return`/`break`/`continue` 边界与文档/测试全部收口；全量 **2131/2131** 通过，`examples/all_features.cdd` 输出 `ALL FEATURES OK`。未 push。
+> **进度快照（2026-12-10，defer 完善）**：`defer {}` 块形式、switch 级 defer 作用域与 case 局部变量清理、条件注册标志、lambda/函数/模板 defer 隔离、`return`/escaping `break`/`continue` 诊断、文档/测试全部收口；全量 **2144/2144** 通过，`examples/all_features.cdd` 输出 `ALL FEATURES OK`。未 push。
 > **进度快照（2026-12-09，最终验收）**：string-as-library 完成并通过 fresh-context 复审；I1/I3/I4/I5/I6 已修复，I2 文档按语言限制收口。全量 **2115/2115**，`ALL FEATURES OK`，quick benchmark 16/16 checksum。未 push。
 > **进度快照（2026-12-09，string-as-library 完成）**：Task 1-12 完成；最终 API `string`/`string_view` 位于 `std.string`，编译器只保留 `"..."` → `const char*`。全量 **2111/2111**，`all_features` 输出 `ALL FEATURES OK`，quick benchmark 16/16 checksum 通过；有意的源码/ABI 破坏，未 push。
 > **进度快照（2026-12-09，string-as-library Task 11）**：最终 API 已统一为 `string`/`string_view`；全量 **2111/2111**，`all_features` 输出 `ALL FEATURES OK`。

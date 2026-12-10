@@ -353,6 +353,129 @@ TEST_F(EndToEndTest, DeferInSwitchContinueRunsBeforeNextIteration) {
     )", "defer_switch_continue.cdd"), 12);
 }
 
+TEST_F(EndToEndTest, DeferInSwitchSeesCaseLocalVariable) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            switch (0) {
+                case 0:
+                    int32 x = 5;
+                    defer add(x);
+                    break;
+                default: break;
+            }
+            return g;
+        }
+    )", "defer_switch_case_local.cdd"), 5);
+}
+
+TEST_F(EndToEndTest, DeferInSwitchSeesCaseLocalShadowingGlobal) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 x = 1;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            switch (0) {
+                case 0:
+                    int32 x = 5;
+                    defer add(x);
+                    break;
+                default: break;
+            }
+            return g;
+        }
+    )", "defer_switch_case_shadow.cdd"), 5);
+}
+
+TEST_F(EndToEndTest, DeferBlockInSwitchSeesCaseLocalVariable) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            switch (0) {
+                case 0:
+                    int32 x = 5;
+                    defer { add(x); }
+                    break;
+                default: break;
+            }
+            return g;
+        }
+    )", "defer_switch_case_local_block.cdd"), 5);
+}
+
+TEST_F(EndToEndTest, DeferReturnValueIsEvaluatedBeforeCleanup) {
+    EXPECT_EQ(runSource(R"(
+        int32 f() {
+            int32 x = 1;
+            defer x = 2;
+            return x;
+        }
+        int32 main() { return f() * 10; }
+    )", "defer_return_order.cdd"), 10);
+}
+
+TEST_F(EndToEndTest, DeferInSwitchFallthroughUsesCaseLocalsInLifoOrder) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            switch (0) {
+                case 0:
+                    int32 a = 1;
+                    defer add(a);
+                case 1:
+                    int32 b = 2;
+                    defer add(b);
+                    break;
+            }
+            return g;
+        }
+    )", "defer_switch_fallthrough_locals.cdd"), 21);
+}
+
+TEST_F(EndToEndTest, DeferInSwitchReturnRunsFallthroughCleanup) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 f() {
+            switch (0) {
+                case 0:
+                    int32 a = 1;
+                    defer add(a);
+                case 1:
+                    int32 b = 2;
+                    defer add(b);
+                    return 0;
+            }
+            return 0;
+        }
+        int32 main() { f(); return g; }
+    )", "defer_switch_return_locals.cdd"), 21);
+}
+
+TEST_F(EndToEndTest, DeferInSwitchContinueRunsFallthroughCleanup) {
+    EXPECT_EQ(runSource(R"(
+        int32 g = 0;
+        int32 add(int32 v) { g = g * 10 + v; return 0; }
+        int32 main() {
+            for (int32 i = 0; i < 1; i = i + 1) {
+                switch (0) {
+                    case 0:
+                        int32 a = 1;
+                        defer add(a);
+                    case 1:
+                        int32 b = 2;
+                        defer add(b);
+                        continue;
+                }
+            }
+            return g;
+        }
+    )", "defer_switch_continue_locals.cdd"), 21);
+}
+
 TEST_F(EndToEndTest, MultipleDeclarators) {
     EXPECT_EQ(runSource(R"(
         int32 main() {
