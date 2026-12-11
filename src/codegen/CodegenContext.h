@@ -39,6 +39,11 @@ public:
     void popScope();
     Scope* currentScope();
     bool isGlobalScope() const;
+    size_t retiredScopeCount() const { return retiredScopes.size(); }
+    // Drop scopes retired by the current function/lambda once its codegen is
+    // complete. Deferred actions that outlive a lexical block keep their
+    // declaring Scope alive until this point.
+    void releaseRetiredScopesSince(size_t mark);
 
     llvm::Value* lookupVariable(const std::string& name);
     llvm::Value* lookupVariableAddr(const std::string& name);
@@ -122,14 +127,13 @@ public:
     llvm::BasicBlock* getContinueBlock() const;
 
 
-    // Defer statement support. Deferred expressions are registered while a
+    // Defer statement support. Deferred statements are registered while a
     // compound statement is generated and emitted when its scope exits, or
     // before a return/break/continue that leaves the scope.
     void pushDeferScope();
     void popDeferScope();       // emit and drop the innermost scope
     void discardDeferScope();   // drop the innermost scope without emitting
     void addDefer(StmtAST* stmt);
-    // Review 2.5: owning locals are released when their lexical scope exits.
     void emitDefersFrom(size_t depth);  // emit scopes [size-1 .. depth], innermost first
     void emitAllDefers();
     void pushFunctionDeferBase();

@@ -57,7 +57,10 @@ x = 2;                  // 退出时 add(2)，不是 add(1)
 - lambda：lambda 拥有独立的 defer 作用域栈；lambda 内 `return`/defer 不会触发外层函数的
   defer。
 - `defer` 块内的 `return` 会在清理过程中重入清理链，sema 直接拒绝：
-  `return is not allowed inside a defer block`。lambda/嵌套函数内的 `return` 属于它们自己，不受限制。
+  `return is not allowed inside a defer block`。lambda 内的 `return` 属于 lambda，不受限制。
+- **块级作用域不允许函数定义**。parser 仍按声明语法接受，sema 给出
+  `block-scope function definitions are not supported; use a lambda or a file-scope function`；
+  只有 SG-02 的块内 `extern` 函数原型保留。需要局部可调用体时使用 lambda。
 - 从 `defer` 块内 `break`/`continue` 到块外同样会重入清理链，sema 拒绝：
   `break cannot leave a defer block` / `continue cannot leave a defer block`。
   允许的只有 defer 块内自己声明的目标：循环的 `break`/`continue`、switch 的 `break`，以及

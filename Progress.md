@@ -2194,3 +2194,11 @@
 - `compile_time.repeat` 计作循环目标，defer 块内 repeat 的 break/continue 不再被误拒；新增运行测试（3 次 continue / 首次 break）。
 - `emittingDeferScopes` 重入时记录日志，避免未来 sema 漏洞被静默掩盖。
 - 文档更新 break/continue/switch/repeat 的精确限制。
+
+
+## 2026-12-11 遗留项收口
+
+- 块内函数定义不再进入 codegen：sema 在 `DeclStmtAST`/`MultiVarDeclAST` 中诊断 `block-scope function definitions are not supported; use a lambda or a file-scope function`；调用点仍会解析以避免级联错误，但带 body 的函数不会生成 LLVM 函数，外层 builder 不再被留在内层函数中。保留 SG-02 的块内 extern 函数原型。
+- `retiredScopes` 改为按函数/lambda 生命周期回收：`releaseRetiredScopesSince(mark)` 在外层/内层 codegen 结束时只释放本层产生的退出 Scope；外层 deferred action 的声明 Scope 在 mark 之前，不会被误释放。新增 `ScopeLifetime.FunctionAndLambdaScopesAreReleased` 断言 codegen 后 count 为 0。
+- defer 清理重入/forced scope 不配对增加 assert（release 构建仍保留日志）；pending defer scope 未清空时跳过 retired Scope 释放并记录日志。
+- 验证：全量 **2154/2154**；`examples/all_features.cdd` 输出 `ALL FEATURES OK`；块内函数定义 CLI 只报一条明确错误，不再 SIGSEGV。

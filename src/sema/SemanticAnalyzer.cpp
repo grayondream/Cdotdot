@@ -10001,6 +10001,12 @@ void SemanticAnalyzer::visit(ForwardDeclAST& node) {}
 
 void SemanticAnalyzer::visit(DeclStmtAST& node) {
     if (node.decl) {
+        auto diagnoseBlockFunctionDefinition = [&](FunctionDeclAST* fn) {
+            if (fn && fn->body) {
+                emitError("block-scope function definitions are not supported; "
+                          "use a lambda or a file-scope function", *fn);
+            }
+        };
         if (auto* varDecl = dynamic_cast<VarDeclAST*>(node.decl.get())) {
             visit(*varDecl);
         } else if (auto* arrDecl = dynamic_cast<ArrayDeclAST*>(node.decl.get())) {
@@ -10016,13 +10022,19 @@ void SemanticAnalyzer::visit(DeclStmtAST& node) {
         } else if (auto* usingDecl = dynamic_cast<UsingDeclAST*>(node.decl.get())) {
             visit(*usingDecl);
         } else if (auto* fnDecl = dynamic_cast<FunctionDeclAST*>(node.decl.get())) {
-            // SG-02: block-scope `extern` function prototype.
+            // SG-02: block-scope `extern` function prototype. Definitions are
+            // not expressible without a closure and are diagnosed rather than
+            // leaving the enclosing function's builder in the nested function.
+            diagnoseBlockFunctionDefinition(fnDecl);
             visit(*fnDecl);
         } else if (auto* multi = dynamic_cast<MultiVarDeclAST*>(node.decl.get())) {
             for (auto& d : multi->decls) {
                 if (auto* v = dynamic_cast<VarDeclAST*>(d.get())) visit(*v);
                 else if (auto* a = dynamic_cast<ArrayDeclAST*>(d.get())) visit(*a);
-                else if (auto* f = dynamic_cast<FunctionDeclAST*>(d.get())) visit(*f);
+                else if (auto* f = dynamic_cast<FunctionDeclAST*>(d.get())) {
+                    diagnoseBlockFunctionDefinition(f);
+                    visit(*f);
+                }
             }
         }
     }

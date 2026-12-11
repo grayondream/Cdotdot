@@ -508,6 +508,15 @@ TEST_F(EndToEndTest, DeferCompileTimeRepeatBreakInsideDefer) {
     )", "defer_ct_repeat_break.cdd"), 91);
 }
 
+TEST_F(EndToEndTest, BlockScopeFunctionDefinitionIsDiagnosedWithoutCrash) {
+    EXPECT_EQ(runSource(R"(
+        int32 main() {
+            int32 f() { return 7; }
+            return f();
+        }
+    )", "nested_function_rejected.cdd"), -1);
+}
+
 TEST_F(EndToEndTest, MultipleDeclarators) {
     EXPECT_EQ(runSource(R"(
         int32 main() {

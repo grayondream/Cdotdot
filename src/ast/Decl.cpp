@@ -1529,6 +1529,7 @@ llvm::Value* FunctionDeclAST::codegen(CodegenContext& ctx) {
         ctx.emitFunctionDebug(function, returnType, name, sourceLine);
     }
 
+    const size_t retiredMark = ctx.retiredScopeCount();
     llvm::BasicBlock* bb = llvm::BasicBlock::Create(ctx.getContext(), "entry", function);
     ctx.getBuilder().SetInsertPoint(bb);
 
@@ -1580,6 +1581,7 @@ llvm::Value* FunctionDeclAST::codegen(CodegenContext& ctx) {
     }
 
     ctx.popScope();
+    ctx.releaseRetiredScopesSince(retiredMark);
     ctx.popFunctionDeferBase();
 
     return function;

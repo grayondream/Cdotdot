@@ -3236,6 +3236,7 @@ llvm::Value* LambdaExprAST::codegen(CodegenContext& ctx) {
     if (fn->size() == 0) {
         // 嵌套生成函数体——保存调用方插入点，body 在 lambda 函数内生成后恢复。
         auto savedIP = builder.saveIP();
+        const size_t retiredMark = ctx.retiredScopeCount();
         llvm::BasicBlock* entry = llvm::BasicBlock::Create(c, "entry", fn);
         builder.SetInsertPoint(entry);
         ctx.pushFunctionDeferBase();
@@ -3293,6 +3294,7 @@ llvm::Value* LambdaExprAST::codegen(CodegenContext& ctx) {
             else builder.CreateUnreachable();
         }
         ctx.popScope();
+        ctx.releaseRetiredScopesSince(retiredMark);
         ctx.popFunctionDeferBase();
         builder.restoreIP(savedIP);
     }

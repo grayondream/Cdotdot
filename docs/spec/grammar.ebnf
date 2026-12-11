@@ -299,6 +299,7 @@ statement           = declaration-statement
                     | asm-statement ;                               (* [impl] asm PAR-16/CG-10 P1-08 *)
 
 declaration-statement = declaration | type-alias ;
+(* [impl] 块级作用域只允许函数原型（SG-02 的 extern 原型）；函数定义由 sema 拒绝。 *)
 expression-statement  = expr , ';' ;
 null-statement        = ';' ;                                    (* [impl] 2026-10-26 *)
 

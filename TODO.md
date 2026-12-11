@@ -1,3 +1,4 @@
+> **进度快照（2026-12-11，defer 遗留项收口）**：块内函数定义改为明确 sema 诊断（保留 SG-02 extern 原型），retired Scope 按函数/lambda 回收，defer 清理 assert/日志加固；全量 **2154/2154** 通过，`examples/all_features.cdd` 输出 `ALL FEATURES OK`。未 push。
 > **进度快照（2026-12-10，defer 完善）**：`defer {}` 块形式、switch 级 defer 作用域与 case 局部变量清理、条件注册标志、lambda/函数/模板 defer 隔离、`return`/escaping `break`/`continue` 诊断、文档/测试全部收口；全量 **2151/2151** 通过，`examples/all_features.cdd` 输出 `ALL FEATURES OK`。未 push。
 > **进度快照（2026-12-09，最终验收）**：string-as-library 完成并通过 fresh-context 复审；I1/I3/I4/I5/I6 已修复，I2 文档按语言限制收口。全量 **2115/2115**，`ALL FEATURES OK`，quick benchmark 16/16 checksum。未 push。
 > **进度快照（2026-12-09，string-as-library 完成）**：Task 1-12 完成；最终 API `string`/`string_view` 位于 `std.string`，编译器只保留 `"..."` → `const char*`。全量 **2111/2111**，`all_features` 输出 `ALL FEATURES OK`，quick benchmark 16/16 checksum 通过；有意的源码/ABI 破坏，未 push。
@@ -728,6 +729,7 @@ int32 main() {
 - 关联：PAR-02、MOD-09、MEM-10。
 
 - 2026-10-31 完成：块内 `extern int32 f(...)` 解析为函数原型，sema 在块作用域注册，codegen 复用模块级声明。
+- 2026-12-11 收口：块内函数**定义**（带 body）在 sema 明确诊断，不再让 codegen 把外层 builder 留在内层函数而生成空 `main`；局部可调用体使用 lambda，块内仅保留 extern 原型。
 
 ### 24.2 C 兼容性 / 声明符文法只覆盖简化形式
 

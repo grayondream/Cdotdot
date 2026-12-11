@@ -3252,14 +3252,23 @@ TEST(DeferSema, BreakCannotEscapeDeferBlock) {
     )"));
 }
 
-TEST(DeferSema, ReturnInsideNestedFunctionInDeferBlockIsAllowed) {
-    EXPECT_TRUE(analyzeOk(R"(
+TEST(DeferSema, NestedFunctionDefinitionInDeferBlockIsRejected) {
+    EXPECT_FALSE(analyzeOk(R"(
         int32 main() {
             defer {
                 int32 f() { return 7; }
                 f();
             }
             return 0;
+        }
+    )"));
+}
+
+TEST(DeferSema, NestedFunctionDefinitionAtBlockScopeIsRejected) {
+    EXPECT_FALSE(analyzeOk(R"(
+        int32 main() {
+            int32 f() { return 7; }
+            return f();
         }
     )"));
 }

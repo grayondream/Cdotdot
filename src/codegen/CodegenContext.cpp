@@ -13,6 +13,7 @@
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/Metadata.h"
 
+#include <cassert>
 #include <functional>
 #include <unordered_set>
 
@@ -223,6 +224,30 @@ void CodegenContext::popScope() {
 
 Scope* CodegenContext::currentScope() {
     return forcedScope ? forcedScope : scopes.back().get();
+}
+
+void CodegenContext::releaseRetiredScopesSince(size_t mark) {
+    if (mark > retiredScopes.size()) return;
+    // All deferred scopes owned by this function/lambda must have been popped
+    // and emitted before its retired scopes can be freed.
+    if (!functionDeferBases.empty() &&
+        deferScopes.size() != functionDeferBases.back()) {
+        LOGE("defer scopes still pending at function end (base={}, size={}); "
+             "not releasing retired scopes",
+             functionDeferBases.back(), deferScopes.size());
+        return;
+    }
+    // An enclosing deferred action may still be using one of these scopes as
+    // its forced lookup scope; never free it from an inner function's range.
+    if (forcedScope) {
+        for (size_t i = mark; i < retiredScopes.size(); ++i) {
+            if (retiredScopes[i].get() == forcedScope) {
+                LOGE("forced defer scope is in the retired range; not releasing");
+                return;
+            }
+        }
+    }
+    retiredScopes.erase(retiredScopes.begin() + mark, retiredScopes.end());
 }
 
 bool CodegenContext::isGlobalScope() const {
@@ -581,7 +606,14 @@ void CodegenContext::emitDeferActions(
         size_t savedParents = forcedScopeParents.size();
         forcedScope = action.scope;
         action.stmt->codegen(*this);
-        forcedScopeParents.resize(savedParents);
+        if (forcedScopeParents.size() < savedParents) {
+            LOGE("deferred action left unbalanced forced scopes ({} < {})",
+                 forcedScopeParents.size(), savedParents);
+            assert(false && "deferred action left unbalanced forced scopes");
+            forcedScopeParents.resize(savedParents, savedScope);
+        } else {
+            forcedScopeParents.resize(savedParents);
+        }
         forcedScope = savedScope;
         if (!builder.GetInsertBlock()->getTerminator()) {
             builder.CreateStore(llvm::ConstantInt::getFalse(*context),
@@ -604,6 +636,7 @@ void CodegenContext::emitDefersFrom(size_t depth) {
         if (idx >= deferScopes.size()) continue;
         if (!emittingDeferScopes.insert(idx).second) {
             LOGE("defer cleanup re-entered scope {}", idx);
+            assert(false && "defer cleanup re-entered an active scope");
             continue;
         }
         std::vector<DeferredAction> actions = deferScopes[idx];
