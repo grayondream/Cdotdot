@@ -60,14 +60,15 @@ x = 2;                  // 退出时 add(2)，不是 add(1)
   `return is not allowed inside a defer block`。lambda 内的 `return` 属于 lambda，不受限制。
 - **块级作用域不允许函数定义**。parser 仍按声明语法接受，sema 给出
   `block-scope function definitions are not supported; use a lambda or a file-scope function`；
-  只有 SG-02 的块内 `extern` 函数原型保留。需要局部可调用体时使用 lambda。
+  块内函数原型（包括 SG-02 的 `extern` 原型）保留；函数定义拒绝。需要局部可调用体时使用 lambda。
 - 从 `defer` 块内 `break`/`continue` 到块外同样会重入清理链，sema 拒绝：
   `break cannot leave a defer block` / `continue cannot leave a defer block`。
   允许的只有 defer 块内自己声明的目标：循环的 `break`/`continue`、switch 的 `break`，以及
   `compile_time.repeat` 的 `break`/`continue`。switch 不提供 `continue` 目标；`continue` 穿过
   switch 仍会逃出 defer，因此被拒绝。
 - switch case 组中声明的局部变量，在 switch 清理执行 deferred action 时仍按其声明作用域解析；
-  实现保留已退出的声明 Scope（不销毁 symbol 表）并在清理时临时进入该 Scope。
+  实现会在函数/lambda codegen 结束前保留已退出的声明 Scope（不销毁 symbol 表），清理时临时进入该 Scope；
+  该函数/lambda 结束后再释放这些 Scope。
 - 没有花括号的 `for (... ) defer expr;` / `if (...) defer expr;` 的 defer 属于**外层块**，不是
   每次迭代/分支各一个作用域；该语句只注册一个 action（布尔标志），因此在外层块退出时执行一次。
   需要逐轮清理时请写 `for (...) { defer ...; }`。

@@ -1,4 +1,4 @@
-> **进度快照（2026-12-11，defer 遗留项收口）**：块内函数定义改为明确 sema 诊断（保留 SG-02 extern 原型），retired Scope 按函数/lambda 回收，defer 清理 assert/日志加固；全量 **2154/2154** 通过，`examples/all_features.cdd` 输出 `ALL FEATURES OK`。未 push。
+> **进度快照（2026-12-11，defer 遗留项收口）**：块内函数定义改为明确 sema 诊断（保留 SG-02 extern 原型），retired Scope 按函数/lambda 回收，defer 清理 assert/日志加固；全量 **2155/2155** 通过，`examples/all_features.cdd` 输出 `ALL FEATURES OK`。未 push。
 > **进度快照（2026-12-10，defer 完善）**：`defer {}` 块形式、switch 级 defer 作用域与 case 局部变量清理、条件注册标志、lambda/函数/模板 defer 隔离、`return`/escaping `break`/`continue` 诊断、文档/测试全部收口；全量 **2151/2151** 通过，`examples/all_features.cdd` 输出 `ALL FEATURES OK`。未 push。
 > **进度快照（2026-12-09，最终验收）**：string-as-library 完成并通过 fresh-context 复审；I1/I3/I4/I5/I6 已修复，I2 文档按语言限制收口。全量 **2115/2115**，`ALL FEATURES OK`，quick benchmark 16/16 checksum。未 push。
 > **进度快照（2026-12-09，string-as-library 完成）**：Task 1-12 完成；最终 API `string`/`string_view` 位于 `std.string`，编译器只保留 `"..."` → `const char*`。全量 **2111/2111**，`all_features` 输出 `ALL FEATURES OK`，quick benchmark 16/16 checksum 通过；有意的源码/ABI 破坏，未 push。

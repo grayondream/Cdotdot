@@ -227,7 +227,12 @@ Scope* CodegenContext::currentScope() {
 }
 
 void CodegenContext::releaseRetiredScopesSince(size_t mark) {
-    if (mark > retiredScopes.size()) return;
+    if (mark > retiredScopes.size()) {
+        LOGE("retired scope mark {} is past the stack size {}; not releasing",
+             mark, retiredScopes.size());
+        assert(false && "invalid retired scope mark");
+        return;
+    }
     // All deferred scopes owned by this function/lambda must have been popped
     // and emitted before its retired scopes can be freed.
     if (!functionDeferBases.empty() &&
@@ -237,14 +242,31 @@ void CodegenContext::releaseRetiredScopesSince(size_t mark) {
              functionDeferBases.back(), deferScopes.size());
         return;
     }
-    // An enclosing deferred action may still be using one of these scopes as
-    // its forced lookup scope; never free it from an inner function's range.
-    if (forcedScope) {
+    auto inReleasedRange = [&](Scope* scope) {
+        if (!scope) return false;
         for (size_t i = mark; i < retiredScopes.size(); ++i) {
-            if (retiredScopes[i].get() == forcedScope) {
-                LOGE("forced defer scope is in the retired range; not releasing");
-                return;
-            }
+            if (retiredScopes[i].get() == scope) return true;
+        }
+        return false;
+    };
+    // An enclosing deferred action may still be using one of these scopes as
+    // its forced lookup scope (or as a parent). Never free it from an inner
+    // function's range.
+    if (inReleasedRange(forcedScope)) {
+        LOGE("forced defer scope is in the retired range; not releasing");
+        return;
+    }
+    for (Scope* parent : forcedScopeParents) {
+        if (inReleasedRange(parent)) {
+            LOGE("forced defer scope parent is in the retired range; not releasing");
+            return;
+        }
+    }
+    // A leaked live scope must not lose its parent symbols either.
+    for (auto& active : scopes) {
+        if (inReleasedRange(active ? active->parent : nullptr)) {
+            LOGE("live scope parent is in the retired range; not releasing");
+            return;
         }
     }
     retiredScopes.erase(retiredScopes.begin() + mark, retiredScopes.end());
@@ -612,6 +634,10 @@ void CodegenContext::emitDeferActions(
             assert(false && "deferred action left unbalanced forced scopes");
             forcedScopeParents.resize(savedParents, savedScope);
         } else {
+            if (forcedScopeParents.size() > savedParents) {
+                LOGE("deferred action left extra forced scopes ({} > {})",
+                     forcedScopeParents.size(), savedParents);
+            }
             forcedScopeParents.resize(savedParents);
         }
         forcedScope = savedScope;
